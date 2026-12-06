@@ -235,28 +235,38 @@ body.theme-dark .setup-pill-btn:hover {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 15px;
-  line-height: 1;
-  padding-left: 2px;
   color: #ffffff;
   background: transparent;
-  text-shadow: 0 1px 5px rgba(0, 0, 0, 0.5);
-  opacity: 0.95;
+  filter: drop-shadow(0 1px 4px rgba(0, 0, 0, 0.45));
+  opacity: 0.96;
   pointer-events: none;
   z-index: 3;
   transition: opacity 0.15s ease, transform 0.15s ease;
 }
 
-.hero-orb-btn:hover .hero-orb-badge {
-  opacity: 1;
-  transform: scale(1.12);
+.hero-orb-badge svg {
+  width: 20px;
+  height: 20px;
+  display: block;
 }
 
-.hero-orb-btn.is-playing .hero-orb-badge,
-.hero-orb-btn.is-loading .hero-orb-badge {
-  padding-left: 0;
-  font-size: 13.5px;
+.hero-orb-badge .orb-icon-pause {
+  display: none;
+}
+
+.hero-orb-btn:hover .hero-orb-badge {
   opacity: 1;
+  transform: scale(1.1);
+}
+
+.hero-orb-btn.is-playing .hero-orb-badge .orb-icon-play,
+.hero-orb-btn.is-loading .hero-orb-badge .orb-icon-play {
+  display: none;
+}
+
+.hero-orb-btn.is-playing .hero-orb-badge .orb-icon-pause,
+.hero-orb-btn.is-loading .hero-orb-badge .orb-icon-pause {
+  display: block;
 }
 
 .hero-orb-btn.is-paused .hero-orb-badge {

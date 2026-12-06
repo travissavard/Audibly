@@ -178,19 +178,15 @@ function renderPlaybackState(state) {
     voiceOrbPlayBtn.classList.toggle("is-paused", currentStatus === "paused");
     voiceOrbPlayBtn.classList.toggle("is-loading", currentStatus === "loading");
     if (currentStatus === "playing") {
-      voiceOrbBadge.textContent = "❚❚";
       voiceOrbPlayBtn.title = "Pause playback";
       voiceOrbPlayBtn.setAttribute("aria-label", "Pause playback");
     } else if (currentStatus === "paused") {
-      voiceOrbBadge.textContent = "▶";
       voiceOrbPlayBtn.title = "Resume playback";
       voiceOrbPlayBtn.setAttribute("aria-label", "Resume playback");
     } else if (currentStatus === "loading") {
-      voiceOrbBadge.textContent = "⋯";
       voiceOrbPlayBtn.title = "Stop synthesizing";
       voiceOrbPlayBtn.setAttribute("aria-label", "Stop synthesizing");
     } else {
-      voiceOrbBadge.textContent = "▶";
       voiceOrbPlayBtn.title = "Tap to play voice preview";
       voiceOrbPlayBtn.setAttribute("aria-label", "Play voice preview");
     }
@@ -455,10 +451,16 @@ if (voiceOrbPlayBtn) {
     if (currentStatus === "playing") {
       orbMotion.tapHoldUntil = 0;
       await chrome.runtime.sendMessage({ type: "PAUSE" });
+      if (!chrome.runtime.id) {
+        renderPlaybackState({ status: "paused", totalChunks: 0, chunkIndex: 0, preview: "" });
+      }
       return;
     }
     if (currentStatus === "paused") {
       await chrome.runtime.sendMessage({ type: "RESUME" });
+      if (!chrome.runtime.id) {
+        renderPlaybackState({ status: "playing", totalChunks: 0, chunkIndex: 0, preview: "" });
+      }
       return;
     }
     if (currentStatus === "loading") {
@@ -469,6 +471,10 @@ if (voiceOrbPlayBtn) {
     if (!voiceSelect.value) return;
     const [languageCode, voiceName] = voiceSelect.value.split("|");
     const sampleText = pickRandomOrbDemoPhrase();
+    if (!chrome.runtime.id) {
+      // Local browser preview mode: toggle into playing state so the two white pause bars + continuous motion are live
+      renderPlaybackState({ status: "playing", totalChunks: 1, chunkIndex: 0, preview: sampleText });
+    }
     const res = await chrome.runtime.sendMessage({
       type: "SPEAK_TEXT",
       text: sampleText,

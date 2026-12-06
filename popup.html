@@ -44,7 +44,10 @@
           <button id="voiceOrbPlayBtn" type="button" class="hero-orb-btn" title="Tap to play voice preview (or pause/resume)" aria-label="Play voice preview">
             <canvas id="voiceOrbCanvas" class="hero-orb-canvas" width="112" height="112" aria-hidden="true"></canvas>
             <img id="popupVoiceOrb" src="assets/voices/en-US-Standard-C.svg" alt="" class="hero-orb-src" aria-hidden="true">
-            <span id="voiceOrbBadge" class="hero-orb-badge" aria-hidden="true">▶</span>
+            <span id="voiceOrbBadge" class="hero-orb-badge" aria-hidden="true">
+              <svg class="orb-icon-play" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8.5 6.2c0-1.1 1.2-1.8 2.1-1.2l8.6 5.8c.8.5.8 1.9 0 2.4l-8.6 5.8c-.9.6-2.1-.1-2.1-1.2V6.2z"/></svg>
+              <svg class="orb-icon-pause" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6.5" y="5" width="3.8" height="14" rx="1.9"/><rect x="13.7" y="5" width="3.8" height="14" rx="1.9"/></svg>
+            </span>
           </button>
           <div class="voice-hero-meta">
             <span class="micro-label">SELECTED VOICE</span>
