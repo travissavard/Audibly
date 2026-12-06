@@ -207,6 +207,11 @@ function tickBadgeProgress(ts) {
     }
     setBadgeFillPercent(badgeProgressValue * 100);
   }
+  if (statusBadgeFill) {
+    const hueShift = Math.sin(ts * 0.0018) * 14;
+    const satBoost = 1 + Math.sin(ts * 0.0027 + 1.2) * 0.1;
+    statusBadgeFill.style.filter = `hue-rotate(${hueShift.toFixed(1)}deg) saturate(${satBoost.toFixed(2)})`;
+  }
   badgeProgressRafId = window.requestAnimationFrame(tickBadgeProgress);
 }
 
@@ -220,6 +225,9 @@ function syncBadgeProgressAnimation() {
     if (badgeProgressRafId) {
       window.cancelAnimationFrame(badgeProgressRafId);
       badgeProgressRafId = null;
+    }
+    if (statusBadgeFill && (currentStatus === "idle" || currentStatus === "error")) {
+      statusBadgeFill.style.filter = "";
     }
     if (currentStatus === "idle" || currentStatus === "error") {
       badgeProgressValue = 0;
@@ -444,6 +452,12 @@ function renderOrbCanvasFrame() {
     const driftX = Math.sin(orbMotion.rotY) * 4.5;
     const driftY = Math.sin(orbMotion.rotX) * 4.5;
     const drawSize = cssSize * 1.48;
+    const hueDrift = Math.sin(orbMotion.phase * 0.65) * 14 * orbMotion.energy;
+    const satDrift = 1 + Math.sin(orbMotion.phase * 0.95 + 0.8) * 0.12 * orbMotion.energy;
+    const brightDrift = 1 + Math.cos(orbMotion.phase * 0.75) * 0.05 * orbMotion.energy;
+    if (orbMotion.energy > 0.02) {
+      ctx.filter = `hue-rotate(${hueDrift.toFixed(1)}deg) saturate(${satDrift.toFixed(2)}) brightness(${brightDrift.toFixed(2)})`;
+    }
     ctx.drawImage(
       popupVoiceOrb,
       cx - drawSize / 2 + driftX,
@@ -451,6 +465,7 @@ function renderOrbCanvasFrame() {
       drawSize,
       drawSize
     );
+    ctx.filter = "none";
   } else {
     const fallbackGrad = ctx.createLinearGradient(6, 6, cssSize - 6, cssSize - 6);
     fallbackGrad.addColorStop(0, "#a78bfa");
