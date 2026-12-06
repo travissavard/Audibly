@@ -27,8 +27,7 @@ const polishReadBtn = document.getElementById("polishReadBtn");
 const voiceSelect = document.getElementById("voiceSelect");
 const popupVoiceOrb = document.getElementById("popupVoiceOrb");
 const voiceOrbPlayBtn = document.getElementById("voiceOrbPlayBtn");
-const voiceOrbSphere = document.getElementById("voiceOrbSphere");
-const voiceOrbLighting = document.getElementById("voiceOrbLighting");
+const voiceOrbCanvas = document.getElementById("voiceOrbCanvas");
 const voiceOrbBadge = document.getElementById("voiceOrbBadge");
 const speedSlider = document.getElementById("speedSlider");
 const speedValue = document.getElementById("speedValue");
@@ -199,27 +198,178 @@ function renderPlaybackState(state) {
   }
 }
 
-// --- Procedural Rotating & Breathing Bubble Motion ---
+// --- Procedural 2D Orthographic Projection of a 3D Lobed Rotating Sphere ---
+// Lobes live on a 3D unit sphere and rotate in 3D (yaw/pitch/roll); as each lobe
+// approaches the horizon (z ≈ 0), it protrudes smoothly OUT past the spherical center,
+// then retracts back into the core as it swings across the front/back face.
+const ORB_3D_LOBES = [
+  { x:  1.00, y:  0.12, z:  0.10, amp: 0.34 },
+  { x: -0.92, y:  0.34, z: -0.18, amp: 0.32 },
+  { x:  0.18, y:  0.96, z:  0.22, amp: 0.35 },
+  { x: -0.24, y: -0.94, z:  0.24, amp: 0.33 },
+  { x:  0.20, y: -0.16, z:  0.96, amp: 0.34 },
+  { x: -0.18, y:  0.22, z: -0.96, amp: 0.31 },
+  { x:  0.64, y: -0.58, z: -0.50, amp: 0.28 },
+  { x: -0.58, y: -0.42, z:  0.69, amp: 0.29 }
+].map((l) => {
+  const len = Math.hypot(l.x, l.y, l.z) || 1;
+  return { x: l.x / len, y: l.y / len, z: l.z / len, amp: l.amp };
+});
+
 const orbMotion = {
   rafId: null,
   lastTs: 0,
-  angle: 0,
+  rotY: 0.45,
+  rotX: 0.35,
+  rotZ: 0.1,
   phase: 0,
   energy: 0,
   tapImpulse: 0,
-  tapHoldUntil: 0,
-  seed: Math.random() * Math.PI * 2
+  tapHoldUntil: 0
 };
 
-function triggerOrbTapRipple() {
-  if (!voiceOrbPlayBtn) return;
-  voiceOrbPlayBtn.classList.remove("orb-ripple");
-  void voiceOrbPlayBtn.offsetWidth;
-  voiceOrbPlayBtn.classList.add("orb-ripple");
+function rotateVec3(v, rx, ry, rz) {
+  // Rotate around Y (yaw)
+  const cy = Math.cos(ry), sy = Math.sin(ry);
+  let x = v.x * cy + v.z * sy;
+  let y = v.y;
+  let z = -v.x * sy + v.z * cy;
+  // Rotate around X (pitch)
+  const cx = Math.cos(rx), sx = Math.sin(rx);
+  const y1 = y * cx - z * sx;
+  const z1 = y * sx + z * cx;
+  y = y1; z = z1;
+  // Rotate around Z (roll)
+  const cz = Math.cos(rz), sz = Math.sin(rz);
+  return {
+    x: x * cz - y * sz,
+    y: x * sz + y * cz,
+    z
+  };
+}
+
+function renderOrbCanvasFrame() {
+  if (!voiceOrbCanvas || !voiceOrbCanvas.getContext) return;
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const cssSize = 56;
+  const targetPx = Math.round(cssSize * dpr);
+  if (voiceOrbCanvas.width !== targetPx || voiceOrbCanvas.height !== targetPx) {
+    voiceOrbCanvas.width = targetPx;
+    voiceOrbCanvas.height = targetPx;
+  }
+
+  const ctx = voiceOrbCanvas.getContext("2d");
+  if (!ctx) return;
+  ctx.save();
+  ctx.scale(dpr, dpr);
+  ctx.clearRect(0, 0, cssSize, cssSize);
+
+  const cx = cssSize / 2;
+  const cy = cssSize / 2;
+
+  // Breathing core radius + tap bounce
+  const breath = Math.sin(orbMotion.phase) * 0.065 * orbMotion.energy;
+  const tapBounce = Math.sin(orbMotion.tapImpulse * Math.PI) * 0.11;
+  const coreR = 17.6 * (1 + breath + tapBounce);
+  const lobeBoost = 1 + 0.32 * orbMotion.energy + 0.35 * orbMotion.tapImpulse;
+
+  // Rotate all 3D lobes into camera space
+  const rotated = ORB_3D_LOBES.map((l) => ({
+    ...rotateVec3(l, orbMotion.rotX, orbMotion.rotY, orbMotion.rotZ),
+    amp: l.amp * lobeBoost
+  }));
+
+  // Sample 72 silhouette points around the 2D orthographic equator (z = 0)
+  const N = 72;
+  const pts = new Array(N);
+  for (let i = 0; i < N; i++) {
+    const theta = (i / N) * Math.PI * 2;
+    const dx = Math.cos(theta);
+    const dy = Math.sin(theta);
+    let protrusion = 0;
+    for (let k = 0; k < rotated.length; k++) {
+      const lobe = rotated[k];
+      const dot = dx * lobe.x + dy * lobe.y;
+      if (dot > 0) {
+        // Lobes near the horizon (|z| small -> longer (x,y) projection) protrude far out;
+        // lobes facing front/back (|z| near 1) shrink smoothly into the spherical core.
+        protrusion += lobe.amp * Math.pow(dot, 3.0);
+      }
+    }
+    const r = Math.min(26.8, coreR * (1 + protrusion));
+    pts[i] = { x: cx + dx * r, y: cy + dy * r };
+  }
+
+  // Build smooth closed organic silhouette path
+  ctx.beginPath();
+  for (let i = 0; i < N; i++) {
+    const p0 = pts[i];
+    const p1 = pts[(i + 1) % N];
+    const mx = (p0.x + p1.x) * 0.5;
+    const my = (p0.y + p1.y) * 0.5;
+    if (i === 0) {
+      const prev = pts[N - 1];
+      ctx.moveTo((prev.x + p0.x) * 0.5, (prev.y + p0.y) * 0.5);
+    }
+    ctx.quadraticCurveTo(p0.x, p0.y, mx, my);
+  }
+  ctx.closePath();
+
+  // Clip to the 2D protruding silhouette and paint the selected voice's rich palette
+  ctx.save();
+  ctx.clip();
+
+  if (popupVoiceOrb && popupVoiceOrb.complete && popupVoiceOrb.naturalWidth > 0) {
+    // Draw the voice SVG slightly oversized and drifting with 3D yaw/pitch so its gradient fills every protruding lobe
+    const driftX = Math.sin(orbMotion.rotY) * 4.5;
+    const driftY = Math.sin(orbMotion.rotX) * 4.5;
+    const drawSize = cssSize * 1.48;
+    ctx.drawImage(
+      popupVoiceOrb,
+      cx - drawSize / 2 + driftX,
+      cy - drawSize / 2 + driftY,
+      drawSize,
+      drawSize
+    );
+  } else {
+    const fallbackGrad = ctx.createLinearGradient(6, 6, cssSize - 6, cssSize - 6);
+    fallbackGrad.addColorStop(0, "#a78bfa");
+    fallbackGrad.addColorStop(0.5, "#6941c6");
+    fallbackGrad.addColorStop(1, "#3b2678");
+    ctx.fillStyle = fallbackGrad;
+    ctx.fillRect(0, 0, cssSize, cssSize);
+  }
+
+  // Subtle 2D-perspective cues for lobes sweeping across the front face (z > 0)
+  for (let k = 0; k < rotated.length; k++) {
+    const lobe = rotated[k];
+    if (lobe.z > 0.15) {
+      const lx = cx + lobe.x * coreR * 0.85;
+      const ly = cy + lobe.y * coreR * 0.85;
+      const rad = coreR * (0.48 + lobe.z * 0.25);
+      const alpha = Math.min(0.28, lobe.z * 0.26);
+      const g = ctx.createRadialGradient(lx, ly, 0, lx, ly, rad);
+      g.addColorStop(0, `rgba(255, 255, 255, ${alpha.toFixed(3)})`);
+      g.addColorStop(1, "rgba(255, 255, 255, 0)");
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, cssSize, cssSize);
+    }
+  }
+
+  // Soft spherical core shading so the center reads as a round volume while outer lobes protrude
+  const coreShade = ctx.createRadialGradient(cx - 5, cy - 6, 2, cx, cy, 27);
+  coreShade.addColorStop(0, "rgba(255, 255, 255, 0.22)");
+  coreShade.addColorStop(0.58, "rgba(0, 0, 0, 0)");
+  coreShade.addColorStop(1, "rgba(12, 8, 28, 0.32)");
+  ctx.fillStyle = coreShade;
+  ctx.fillRect(0, 0, cssSize, cssSize);
+
+  ctx.restore();
+  ctx.restore();
 }
 
 function tickOrbProceduralMotion(ts) {
-  if (!popupVoiceOrb || !voiceOrbPlayBtn || !voiceOrbSphere) {
+  if (!voiceOrbCanvas) {
     orbMotion.rafId = null;
     return;
   }
@@ -228,52 +378,23 @@ function tickOrbProceduralMotion(ts) {
   orbMotion.lastTs = ts;
 
   const isActive = currentStatus === "playing" || currentStatus === "loading" || ts < orbMotion.tapHoldUntil;
-  const targetEnergy = currentStatus === "playing" ? 1 : (currentStatus === "loading" ? 0.85 : (ts < orbMotion.tapHoldUntil ? 0.9 : 0));
+  const targetEnergy = currentStatus === "playing" ? 1 : (currentStatus === "loading" ? 0.9 : (ts < orbMotion.tapHoldUntil ? 0.95 : 0));
 
-  orbMotion.energy += (targetEnergy - orbMotion.energy) * Math.min(1, dt * 6.5);
-  orbMotion.tapImpulse *= Math.exp(-dt * 5.2);
+  orbMotion.energy += (targetEnergy - orbMotion.energy) * Math.min(1, dt * 6.0);
+  orbMotion.tapImpulse *= Math.exp(-dt * 4.8);
 
-  // Smooth procedural 3D sphere breathing, tilt, and internal plasma rotation
-  const spinSpeed = currentStatus === "loading" ? 68 : 34;
-  orbMotion.angle = (orbMotion.angle + dt * spinSpeed * (orbMotion.energy + orbMotion.tapImpulse * 1.4)) % 360;
-  orbMotion.phase += dt * (currentStatus === "loading" ? 4.0 : 2.4);
+  const speed = (currentStatus === "loading" ? 1.85 : 1.05) * (orbMotion.energy + orbMotion.tapImpulse * 1.15);
+  orbMotion.rotY += dt * 1.25 * speed;
+  orbMotion.rotX += dt * 0.78 * speed;
+  orbMotion.rotZ += dt * 0.34 * speed;
+  orbMotion.phase += dt * (currentStatus === "loading" ? 4.2 : 2.6);
 
-  const breathPrimary = Math.sin(orbMotion.phase + orbMotion.seed);
-  const breathSecondary = Math.sin(orbMotion.phase * 1.61 + 1.1);
-  const breathScale = 1 + (breathPrimary * 0.065 + breathSecondary * 0.022) * orbMotion.energy + Math.sin(orbMotion.tapImpulse * Math.PI) * 0.11;
-
-  // 3D spherical tilt + circular breathing orbit
-  const tiltX = Math.sin(orbMotion.phase * 0.85) * 14 * orbMotion.energy;
-  const tiltY = Math.cos(orbMotion.phase * 0.85) * 14 * orbMotion.energy;
-  voiceOrbSphere.style.transform = `rotateX(${tiltX.toFixed(2)}deg) rotateY(${tiltY.toFixed(2)}deg) scale(${breathScale.toFixed(4)})`;
-
-  // Swirl the internal voice gradient across the curved sphere surface
-  const panX = Math.cos(orbMotion.phase * 0.75) * 4.5 * orbMotion.energy;
-  const panY = Math.sin(orbMotion.phase * 0.75) * 4.5 * orbMotion.energy;
-  const innerScale = 1.42 + (breathPrimary * 0.5 + 0.5) * 0.14 * orbMotion.energy;
-  popupVoiceOrb.style.transform = `translate(${panX.toFixed(2)}px, ${panY.toFixed(2)}px) rotate(${orbMotion.angle.toFixed(2)}deg) scale(${innerScale.toFixed(4)})`;
-
-  // Shift specular glint across the 3D sphere surface in sync with the tilt
-  if (voiceOrbLighting) {
-    const specX = 30 - tiltY * 0.45;
-    const specY = 24 + tiltX * 0.45;
-    voiceOrbLighting.style.background =
-      `radial-gradient(circle at ${specX.toFixed(1)}% ${specY.toFixed(1)}%, rgba(255, 255, 255, 0.72) 0%, rgba(255, 255, 255, 0.24) 18%, rgba(255, 255, 255, 0) 46%),` +
-      `radial-gradient(circle at 72% 78%, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0) 34%),` +
-      `radial-gradient(circle at 36% 32%, rgba(0, 0, 0, 0) 46%, rgba(14, 9, 32, 0.45) 82%, rgba(8, 5, 20, 0.78) 100%)`;
-  }
-
-  const glowSpread = (4 + (breathPrimary * 0.5 + 0.5) * 9) * orbMotion.energy;
-  const glowAlpha = (0.22 + (breathPrimary * 0.5 + 0.5) * 0.28) * orbMotion.energy;
-  voiceOrbSphere.style.boxShadow = orbMotion.energy > 0.02
-    ? `0 6px 16px rgba(14, 9, 32, 0.5), 0 0 ${glowSpread.toFixed(1)}px ${Math.max(1, glowSpread * 0.4).toFixed(1)}px rgba(167, 139, 250, ${glowAlpha.toFixed(3)}), inset 0 -8px 14px rgba(10, 6, 26, 0.52), inset 2px 3px 7px rgba(255, 255, 255, 0.35)`
-    : "";
+  renderOrbCanvasFrame();
 
   if (!isActive && orbMotion.energy < 0.01 && orbMotion.tapImpulse < 0.01) {
-    voiceOrbSphere.style.transform = "";
-    voiceOrbSphere.style.boxShadow = "";
-    popupVoiceOrb.style.transform = "";
-    if (voiceOrbLighting) voiceOrbLighting.style.background = "";
+    orbMotion.energy = 0;
+    orbMotion.tapImpulse = 0;
+    renderOrbCanvasFrame();
     orbMotion.rafId = null;
     orbMotion.lastTs = 0;
     return;
@@ -283,17 +404,25 @@ function tickOrbProceduralMotion(ts) {
 }
 
 function syncOrbProceduralMotion(withTapImpulse = false) {
-  if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    renderOrbCanvasFrame();
+    return;
+  }
   if (withTapImpulse) {
     orbMotion.tapImpulse = 1;
-    orbMotion.tapHoldUntil = performance.now() + 2600;
-    triggerOrbTapRipple();
+    orbMotion.tapHoldUntil = performance.now() + 2800;
   }
   const shouldRun = withTapImpulse || currentStatus === "playing" || currentStatus === "loading" || orbMotion.energy > 0.01;
   if (shouldRun && !orbMotion.rafId) {
     orbMotion.lastTs = 0;
     orbMotion.rafId = window.requestAnimationFrame(tickOrbProceduralMotion);
+  } else if (!shouldRun) {
+    renderOrbCanvasFrame();
   }
+}
+
+if (popupVoiceOrb) {
+  popupVoiceOrb.addEventListener("load", () => renderOrbCanvasFrame());
 }
 
 const ORB_DEMO_PHRASES = [
@@ -427,6 +556,7 @@ function syncPopupVoiceOrb() {
     popupVoiceOrb.src = window.AudiblyVoices
       ? window.AudiblyVoices.getVoiceOrbDataUrl(voiceName, gender)
       : `icons/voices/${voiceName}.svg`;
+    renderOrbCanvasFrame();
   }
 }
 
