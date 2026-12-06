@@ -325,22 +325,57 @@ function renderPlaybackState(state) {
 }
 
 // --- Procedural 2D Orthographic Projection of a 3D Lobed Rotating Sphere ---
-// Lobes live on a 3D unit sphere and rotate in 3D (yaw/pitch/roll); as each lobe
-// approaches the horizon (z ≈ 0), it protrudes smoothly OUT past the spherical center,
-// then retracts back into the core as it swings across the front/back face.
-const ORB_3D_LOBES = [
-  { x:  1.00, y:  0.12, z:  0.10, amp: 0.34 },
-  { x: -0.92, y:  0.34, z: -0.18, amp: 0.32 },
-  { x:  0.18, y:  0.96, z:  0.22, amp: 0.35 },
-  { x: -0.24, y: -0.94, z:  0.24, amp: 0.33 },
-  { x:  0.20, y: -0.16, z:  0.96, amp: 0.34 },
-  { x: -0.18, y:  0.22, z: -0.96, amp: 0.31 },
-  { x:  0.64, y: -0.58, z: -0.50, amp: 0.28 },
-  { x: -0.58, y: -0.42, z:  0.69, amp: 0.29 }
-].map((l) => {
-  const len = Math.hypot(l.x, l.y, l.z) || 1;
-  return { x: l.x / len, y: l.y / len, z: l.z / len, amp: l.amp };
-});
+// Each voice gets its own deterministic 3D lobe geometry (4–9 lobes, unique directions,
+// amplitudes, and softness) so every voice has a distinct organic silhouette.
+function hashVoiceSeed(str) {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+function makeSeededRand(seed) {
+  let s = seed || 1;
+  return () => {
+    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+}
+
+function buildVoiceLobes(voiceName) {
+  const rand = makeSeededRand(hashVoiceSeed(voiceName || "en-US-Standard-C"));
+  const count = 4 + Math.floor(rand() * 6); // 4 to 9 lobes per voice
+  const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+  const sharpness = 1.7 + rand() * 1.4; // soft wide pillows to livelier blooms
+  const lobes = [];
+  for (let i = 0; i < count; i++) {
+    // Fibonacci sphere distribution + seeded organic jitter
+    const yBase = 1 - ((i + 0.5) / count) * 2;
+    const radiusAtY = Math.sqrt(Math.max(0, 1 - yBase * yBase));
+    const theta = goldenAngle * i + (rand() - 0.5) * 0.9;
+    const x = Math.cos(theta) * radiusAtY + (rand() - 0.5) * 0.28;
+    const y = yBase + (rand() - 0.5) * 0.28;
+    const z = Math.sin(theta) * radiusAtY + (rand() - 0.5) * 0.28;
+    const len = Math.hypot(x, y, z) || 1;
+    lobes.push({
+      x: x / len,
+      y: y / len,
+      z: z / len,
+      amp: 0.26 + rand() * 0.24
+    });
+  }
+  return {
+    lobes,
+    sharpness,
+    initRotY: rand() * Math.PI * 2,
+    initRotX: rand() * Math.PI * 2,
+    initRotZ: rand() * Math.PI * 2
+  };
+}
+
+let activeOrbShape = buildVoiceLobes("en-US-Standard-C");
 
 const orbMotion = {
   rafId: null,
@@ -400,8 +435,8 @@ function renderOrbCanvasFrame() {
   const coreR = 16.2 * (1 + breath + tapBounce);
   const lobeBoost = 1 + 0.24 * orbMotion.energy + 0.22 * orbMotion.tapImpulse;
 
-  // Rotate all 3D lobes into camera space
-  const rotated = ORB_3D_LOBES.map((l) => ({
+  // Rotate all 3D lobes for the active voice into camera space
+  const rotated = activeOrbShape.lobes.map((l) => ({
     ...rotateVec3(l, orbMotion.rotX, orbMotion.rotY, orbMotion.rotZ),
     amp: l.amp * lobeBoost
   }));
@@ -411,6 +446,7 @@ function renderOrbCanvasFrame() {
   const N = 96;
   const pts = new Array(N);
   const maxR = 26.4;
+  const kSharp = activeOrbShape.sharpness || 2.2;
   for (let i = 0; i < N; i++) {
     const theta = (i / N) * Math.PI * 2;
     const dx = Math.cos(theta);
@@ -420,7 +456,7 @@ function renderOrbCanvasFrame() {
       const lobe = rotated[k];
       const dot = dx * lobe.x + dy * lobe.y;
       // Smooth spherical Gaussian bump: wide, soft, pillowy round lobes
-      const bump = Math.exp(-2.2 * (1 - dot));
+      const bump = Math.exp(-kSharp * (1 - dot));
       protrusion += lobe.amp * 0.65 * bump;
     }
     const rawR = coreR * (1 + protrusion);
@@ -724,6 +760,10 @@ function syncPopupVoiceOrb() {
   const [, voiceName] = voiceSelect.value.split("|");
   const gender = voiceSelect.options[voiceSelect.selectedIndex]?.dataset?.gender || "";
   if (voiceName) {
+    activeOrbShape = buildVoiceLobes(voiceName);
+    orbMotion.rotY = activeOrbShape.initRotY;
+    orbMotion.rotX = activeOrbShape.initRotX;
+    orbMotion.rotZ = activeOrbShape.initRotZ;
     popupVoiceOrb.src = window.AudiblyVoices
       ? window.AudiblyVoices.getVoiceOrbDataUrl(voiceName, gender)
       : `icons/voices/${voiceName}.svg`;
