@@ -292,9 +292,9 @@ function renderOrbCanvasFrame() {
     for (let k = 0; k < rotated.length; k++) {
       const lobe = rotated[k];
       const dot = dx * lobe.x + dy * lobe.y;
-      // Smooth spherical Gaussian bump: infinitely differentiable, pillowy round lobes
-      const bump = Math.exp(-3.2 * (1 - dot));
-      protrusion += lobe.amp * 0.72 * bump;
+      // Smooth spherical Gaussian bump: wide, soft, pillowy round lobes
+      const bump = Math.exp(-2.2 * (1 - dot));
+      protrusion += lobe.amp * 0.65 * bump;
     }
     const rawR = coreR * (1 + protrusion);
     const r = maxR * Math.tanh(rawR / maxR);
@@ -357,11 +357,11 @@ function renderOrbCanvasFrame() {
     }
   }
 
-  // Soft spherical core shading so the center reads as a round volume while outer lobes protrude
+  // Soft spherical core shading so the center reads as a round volume without harsh rim contrast
   const coreShade = ctx.createRadialGradient(cx - 5, cy - 6, 2, cx, cy, 27);
-  coreShade.addColorStop(0, "rgba(255, 255, 255, 0.22)");
-  coreShade.addColorStop(0.58, "rgba(0, 0, 0, 0)");
-  coreShade.addColorStop(1, "rgba(12, 8, 28, 0.32)");
+  coreShade.addColorStop(0, "rgba(255, 255, 255, 0.2)");
+  coreShade.addColorStop(0.62, "rgba(0, 0, 0, 0)");
+  coreShade.addColorStop(1, "rgba(12, 8, 28, 0.16)");
   ctx.fillStyle = coreShade;
   ctx.fillRect(0, 0, cssSize, cssSize);
 

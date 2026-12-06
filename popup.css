@@ -217,6 +217,7 @@ body.theme-dark .setup-pill-btn:hover {
   height: 56px;
   display: block;
   pointer-events: none;
+  filter: blur(0.35px) drop-shadow(0 2px 5px rgba(0, 0, 0, 0.2));
 }
 
 .hero-orb-src {
