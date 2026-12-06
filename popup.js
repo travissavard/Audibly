@@ -40,6 +40,19 @@ const stdUsageBar = document.getElementById("stdUsageBar");
 const neuralUsageText = document.getElementById("neuralUsageText");
 const neuralUsageBar = document.getElementById("neuralUsageBar");
 const freeTierGuardToggle = document.getElementById("freeTierGuardToggle");
+const guardStateText = document.getElementById("guardStateText");
+const usageToggleBtn = document.getElementById("usageToggleBtn");
+const usageDetails = document.getElementById("usageDetails");
+const connectionStatusPill = document.getElementById("connectionStatusPill");
+const connectionStatusText = document.getElementById("connectionStatusText");
+const troubleshootBtn = document.getElementById("troubleshootBtn");
+const troubleshootBox = document.getElementById("troubleshootBox");
+const troubleshootEngine = document.getElementById("troubleshootEngine");
+const troubleshootMessage = document.getElementById("troubleshootMessage");
+const closeTroubleshootBtn = document.getElementById("closeTroubleshootBtn");
+const troubleshootConfirmModal = document.getElementById("troubleshootConfirmModal");
+const cancelTroubleshootConfirmBtn = document.getElementById("cancelTroubleshootConfirmBtn");
+const runTroubleshootConfirmBtn = document.getElementById("runTroubleshootConfirmBtn");
 const autoSendToggle = document.getElementById("autoSendToggle");
 
 let currentStatus = "idle";
@@ -290,8 +303,12 @@ function renderPlaybackState(state) {
   if (state.error && currentStatus === "error") {
     errorText.textContent = state.error;
     errorText.classList.remove("hidden");
+    setConnectionState(hasConfiguredKey ? "troubleshoot" : "disconnected");
   } else {
     errorText.classList.add("hidden");
+    if (currentStatus === "playing" || currentStatus === "paused") {
+      setConnectionState("connected");
+    }
   }
 
   const isPlayingOrPaused = currentStatus === "playing" || currentStatus === "paused";
@@ -896,7 +913,148 @@ speedSlider.addEventListener("change", async () => {
   await chrome.storage.local.set({ speakingRate: Number(speedSlider.value) });
 });
 
+function syncGuardStateLabel() {
+  if (!guardStateText) return;
+  const isOn = Boolean(freeTierGuardToggle?.checked);
+  guardStateText.textContent = isOn ? "On" : "Off";
+  guardStateText.className = `guard-state ${isOn ? "on" : "off"}`;
+}
+
+function setConnectionState(mode) {
+  // mode: "connected" | "disconnected" | "troubleshoot"
+  if (!connectionStatusPill || !connectionStatusText) return;
+  if (mode === "troubleshoot") {
+    connectionStatusPill.classList.add("hidden");
+    if (troubleshootBtn) troubleshootBtn.classList.remove("hidden");
+  } else {
+    connectionStatusPill.classList.remove("hidden");
+    connectionStatusPill.className = `conn-pill ${mode === "connected" ? "connected" : "disconnected"}`;
+    connectionStatusText.textContent = mode === "connected" ? "Connected" : "Disconnected";
+    if (troubleshootBtn) troubleshootBtn.classList.add("hidden");
+  }
+}
+
+if (usageToggleBtn && usageDetails) {
+  usageToggleBtn.addEventListener("click", () => {
+    const isExpanded = usageToggleBtn.getAttribute("aria-expanded") === "true";
+    const next = !isExpanded;
+    usageToggleBtn.setAttribute("aria-expanded", String(next));
+    usageDetails.classList.toggle("hidden", !next);
+  });
+}
+
+if (closeTroubleshootBtn && troubleshootBox) {
+  closeTroubleshootBtn.addEventListener("click", () => {
+    troubleshootBox.classList.add("hidden");
+  });
+}
+
+async function runGeminiTroubleshooting() {
+  if (troubleshootBtn) {
+    troubleshootBtn.disabled = true;
+    const labelSpan = troubleshootBtn.querySelector("span:last-child");
+    if (labelSpan) labelSpan.textContent = "Checking…";
+  }
+  if (troubleshootBox) troubleshootBox.classList.remove("hidden");
+  if (troubleshootEngine) troubleshootEngine.textContent = "Gemini Diagnostics";
+  if (troubleshootMessage) troubleshootMessage.textContent = "Inspecting your Google Cloud TTS connection and recent playback state…";
+
+  try {
+    if (!chrome.runtime.id) {
+      // Local browser preview mode feedback
+      setConnectionState(hasConfiguredKey ? "connected" : "disconnected");
+      if (troubleshootEngine) troubleshootEngine.textContent = "Gemini Diagnostics (Preview)";
+      if (troubleshootMessage) {
+        troubleshootMessage.textContent = hasConfiguredKey
+          ? "Connected to Google Cloud Text-to-Speech. Free Tier Protection is active and your selected voice is ready to read aloud."
+          : "Disconnected: no Google Cloud API key is saved yet. Open Setup to connect your free-tier key.";
+      }
+      return;
+    }
+
+    const res = await chrome.runtime.sendMessage({ type: "TROUBLESHOOT_CONNECTION" });
+    if (res?.ok) {
+      setConnectionState(res.connected ? "connected" : (hasConfiguredKey ? "troubleshoot" : "disconnected"));
+      if (troubleshootEngine) {
+        troubleshootEngine.textContent = res.engine === "gemini-nano"
+          ? "Gemini in Chrome Diagnostics"
+          : "Connection Diagnostics";
+      }
+      if (troubleshootMessage) {
+        troubleshootMessage.textContent = res.feedback || res.detail || "Check complete.";
+      }
+    } else {
+      setConnectionState(hasConfiguredKey ? "troubleshoot" : "disconnected");
+      if (troubleshootMessage) {
+        troubleshootMessage.textContent = res?.error || "Could not complete diagnostics. Try opening Setup to re-verify your API key.";
+      }
+    }
+  } catch (err) {
+    setConnectionState(hasConfiguredKey ? "troubleshoot" : "disconnected");
+    if (troubleshootMessage) {
+      troubleshootMessage.textContent = `Diagnostic error: ${err?.message || "Unable to reach extension background."}`;
+    }
+  } finally {
+    if (troubleshootBtn) {
+      troubleshootBtn.disabled = false;
+      const labelSpan = troubleshootBtn.querySelector("span:last-child");
+      if (labelSpan) labelSpan.textContent = "Troubleshoot";
+    }
+  }
+}
+
+if (troubleshootBtn) {
+  troubleshootBtn.addEventListener("click", runGeminiTroubleshooting);
+}
+
+// Allow press-and-hold on Connected / Disconnected pill to initiate Gemini troubleshooting with confirmation
+if (connectionStatusPill && troubleshootConfirmModal) {
+  let holdTimer = null;
+  const startHold = () => {
+    clearTimeout(holdTimer);
+    holdTimer = setTimeout(() => {
+      troubleshootConfirmModal.classList.remove("hidden");
+    }, 550);
+  };
+  const cancelHold = () => {
+    clearTimeout(holdTimer);
+    holdTimer = null;
+  };
+  connectionStatusPill.addEventListener("pointerdown", startHold);
+  connectionStatusPill.addEventListener("pointerup", cancelHold);
+  connectionStatusPill.addEventListener("pointerleave", cancelHold);
+  connectionStatusPill.addEventListener("pointercancel", cancelHold);
+  connectionStatusPill.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      troubleshootConfirmModal.classList.remove("hidden");
+    }
+  });
+}
+
+if (cancelTroubleshootConfirmBtn && troubleshootConfirmModal) {
+  cancelTroubleshootConfirmBtn.addEventListener("click", () => {
+    troubleshootConfirmModal.classList.add("hidden");
+  });
+}
+
+if (troubleshootConfirmModal) {
+  troubleshootConfirmModal.addEventListener("click", (e) => {
+    if (e.target === troubleshootConfirmModal) {
+      troubleshootConfirmModal.classList.add("hidden");
+    }
+  });
+}
+
+if (runTroubleshootConfirmBtn && troubleshootConfirmModal) {
+  runTroubleshootConfirmBtn.addEventListener("click", async () => {
+    troubleshootConfirmModal.classList.add("hidden");
+    await runGeminiTroubleshooting();
+  });
+}
+
 freeTierGuardToggle.addEventListener("change", async () => {
+  syncGuardStateLabel();
   await chrome.storage.local.set({ freeTierGuard: freeTierGuardToggle.checked });
 });
 
@@ -967,6 +1125,8 @@ async function init() {
   speedValue.textContent = `${rate.toFixed(2)}×`;
 
   freeTierGuardToggle.checked = data.freeTierGuard !== false;
+  syncGuardStateLabel();
+  setConnectionState(hasConfiguredKey ? "connected" : "disconnected");
   autoSendToggle.checked = data.autoSendContextMenu !== false;
 
   renderUsage(data.usage);

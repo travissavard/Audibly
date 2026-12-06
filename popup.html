@@ -108,34 +108,62 @@
         </label>
       </section>
 
-      <section class="card usage-card">
-        <div class="label-row">
+      <section class="card usage-card" id="usageCard">
+        <button id="usageToggleBtn" type="button" class="usage-accordion-head" aria-expanded="false" aria-controls="usageDetails">
           <span class="label-with-icon">
             <img src="assets/controls/shield.svg" alt="" class="ctrl-icon">
-            <span>Free-tier protection</span>
+            <span>Free Tier Protection: <strong id="guardStateText" class="guard-state on">On</strong></span>
           </span>
-          <span id="usageMonth" class="muted small"></span>
+          <svg id="usageChevron" class="accordion-chevron" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M5 7.5L10 12.5L15 7.5"/>
+          </svg>
+        </button>
+
+        <div class="connection-row">
+          <span id="connectionStatusPill" class="conn-pill connected" title="Press and hold to initiate Gemini troubleshooting" role="button" tabindex="0">
+            <span class="conn-dot" aria-hidden="true"></span>
+            <span id="connectionStatusText">Connected</span>
+          </span>
+          <button id="troubleshootBtn" type="button" class="troubleshoot-btn hidden" title="Let Gemini in Chrome inspect what went wrong and explain how to fix it">
+            <span aria-hidden="true">✦</span>
+            <span>Troubleshoot</span>
+          </button>
         </div>
 
-        <label class="guard-row top-tight" title="Automatically stops requests at 95% of Google's free monthly tier so you never incur paid charges.">
-          <input id="freeTierGuardToggle" type="checkbox" checked>
-          <span>Guard against estimated paid usage</span>
-        </label>
-
-        <div class="meter-group">
-          <div class="meter-label">
-            <span>Standard (4M/mo)</span>
-            <span id="stdUsageText" class="muted">0 / 4.0M</span>
+        <div id="troubleshootBox" class="troubleshoot-box hidden" role="status">
+          <div class="troubleshoot-head">
+            <span id="troubleshootEngine" class="troubleshoot-tag">Gemini Diagnostics</span>
+            <button id="closeTroubleshootBtn" type="button" class="troubleshoot-close" aria-label="Dismiss troubleshooting feedback">×</button>
           </div>
-          <div class="bar"><div id="stdUsageBar" class="fill std"></div></div>
+          <p id="troubleshootMessage" class="troubleshoot-msg"></p>
         </div>
 
-        <div class="meter-group">
-          <div class="meter-label">
-            <span>Neural2 / WaveNet / Chirp3</span>
-            <span id="neuralUsageText" class="muted">0 / 1.0M</span>
+        <div id="usageDetails" class="usage-details hidden">
+          <div class="usage-meta-row">
+            <span class="muted small">Monthly free-tier estimate</span>
+            <span id="usageMonth" class="muted small"></span>
           </div>
-          <div class="bar"><div id="neuralUsageBar" class="fill neural"></div></div>
+
+          <label class="guard-row top-tight" title="Automatically stops requests at 95% of Google's free monthly tier so you never incur paid charges.">
+            <input id="freeTierGuardToggle" type="checkbox" checked>
+            <span>Guard against estimated paid usage</span>
+          </label>
+
+          <div class="meter-group">
+            <div class="meter-label">
+              <span>Standard (4M/mo)</span>
+              <span id="stdUsageText" class="muted">0 / 4.0M</span>
+            </div>
+            <div class="bar"><div id="stdUsageBar" class="fill std"></div></div>
+          </div>
+
+          <div class="meter-group">
+            <div class="meter-label">
+              <span>Neural2 / WaveNet / Chirp3</span>
+              <span id="neuralUsageText" class="muted">0 / 1.0M</span>
+            </div>
+            <div class="bar"><div id="neuralUsageBar" class="fill neural"></div></div>
+          </div>
         </div>
       </section>
 
@@ -214,6 +242,18 @@
         </div>
       </div>
     </section>
+    <!-- Gemini Troubleshooting Confirmation Modal -->
+    <div id="troubleshootConfirmModal" class="confirm-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="troubleshootConfirmTitle">
+      <div class="confirm-dialog">
+        <div class="confirm-eyebrow">✦ Gemini in Chrome</div>
+        <h3 id="troubleshootConfirmTitle" class="confirm-title">Start Gemini Troubleshooting?</h3>
+        <p class="confirm-body">You are about to initiate Gemini troubleshooting. Audibly will test your Google Cloud Text-to-Speech connection and use on-device Gemini in Chrome to inspect what’s wrong and give you clear next steps.</p>
+        <div class="confirm-actions">
+          <button id="cancelTroubleshootConfirmBtn" type="button" class="btn soft-neutral small-btn">Cancel</button>
+          <button id="runTroubleshootConfirmBtn" type="button" class="btn pill-violet small-btn">✦ Run Troubleshoot</button>
+        </div>
+      </div>
+    </div>
   </div>
 
   <script src="voices.js"></script>

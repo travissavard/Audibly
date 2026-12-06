@@ -526,6 +526,184 @@ input[type="range"] {
   font-size: 11.5px;
 }
 
+.usage-accordion-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+  text-align: left;
+}
+
+.guard-state.on {
+  color: var(--green);
+}
+
+.guard-state.off {
+  color: var(--muted);
+}
+
+.accordion-chevron {
+  width: 17px;
+  height: 17px;
+  color: var(--muted);
+  flex-shrink: 0;
+  transition: transform 0.2s ease, color 0.15s ease;
+}
+
+.usage-accordion-head:hover .accordion-chevron {
+  color: var(--ink);
+}
+
+.usage-accordion-head[aria-expanded="true"] .accordion-chevron {
+  transform: rotate(180deg);
+}
+
+.connection-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px solid var(--line);
+}
+
+.conn-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 2px 9px;
+  border-radius: 999px;
+  cursor: pointer;
+  user-select: none;
+  transition: transform 0.14s ease, opacity 0.15s ease;
+}
+
+.conn-pill:active {
+  transform: scale(0.95);
+  opacity: 0.85;
+}
+
+.conn-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.conn-pill.connected {
+  background: var(--green-soft);
+  color: var(--green);
+}
+
+.conn-pill.connected .conn-dot {
+  background: var(--green);
+}
+
+.conn-pill.disconnected {
+  background: var(--red-soft);
+  color: var(--red);
+}
+
+.conn-pill.disconnected .conn-dot {
+  background: var(--red);
+}
+
+.troubleshoot-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--soft);
+  color: var(--primary);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s ease, opacity 0.15s ease;
+}
+
+.troubleshoot-btn:hover:not(:disabled) {
+  background: #e3d9f8;
+}
+
+body.theme-dark .troubleshoot-btn:hover:not(:disabled) {
+  background: #3a3159;
+}
+
+.troubleshoot-btn:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.troubleshoot-box {
+  margin-top: 9px;
+  padding: 9px 10px;
+  border-radius: 12px;
+  background: var(--canvas);
+  border: 1px solid var(--line);
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--ink);
+}
+
+.troubleshoot-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+.troubleshoot-tag {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--primary);
+}
+
+.troubleshoot-close {
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 2px;
+}
+
+.troubleshoot-close:hover {
+  color: var(--ink);
+}
+
+.troubleshoot-msg {
+  margin: 0;
+  color: var(--muted);
+}
+
+.usage-details {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.usage-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 .meter-group {
   margin-top: 10px;
 }
@@ -671,6 +849,66 @@ body.theme-dark .coffee-link:hover {
 
 .pitch-field {
   margin-top: 10px;
+}
+
+.confirm-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: rgba(14, 10, 28, 0.62);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.confirm-dialog {
+  width: 100%;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 14px;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.42);
+}
+
+.confirm-eyebrow {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--primary);
+  margin-bottom: 4px;
+}
+
+.confirm-title {
+  margin: 0 0 6px;
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.confirm-body {
+  margin: 0 0 12px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.btn.soft-neutral {
+  background: var(--canvas);
+  color: var(--ink);
+  border-color: var(--line);
+}
+
+.btn.soft-neutral:hover {
+  background: var(--soft);
 }
 
 .hidden {

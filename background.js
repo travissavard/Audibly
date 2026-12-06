@@ -905,6 +905,77 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     return true;
   }
 
+  if (msg?.type === "TROUBLESHOOT_CONNECTION") {
+    (async () => {
+      const settings = await getSettings();
+      const key = (settings.apiKey || "").trim();
+      let connected = false;
+      let detail = "";
+      let voiceCount = 0;
+
+      if (!key) {
+        detail = "No Google Cloud Text-to-Speech API key is saved yet.";
+      } else {
+        try {
+          const check = await validateApiKey(key);
+          connected = Boolean(check?.ok);
+          voiceCount = check?.voiceCount || 0;
+          detail = check?.ok
+            ? `Connected to Google Cloud Text-to-Speech (${voiceCount} voices available).`
+            : (check?.error || "Google Cloud Text-to-Speech rejected the API key.");
+        } catch (err) {
+          detail = `Network error reaching Google Cloud TTS: ${err?.message || "offline"}`;
+        }
+      }
+
+      const lastErr = playback.error || "";
+      let deterministic = connected
+        ? `Everything looks healthy! Google Cloud TTS is connected (${voiceCount} voices ready)${lastErr ? `, though the last request reported: ${lastErr}` : ""}.`
+        : !key
+          ? "You're disconnected because no API key is saved yet. Open Setup to connect your Google Cloud Text-to-Speech key."
+          : /not enabled|disabled|403|permission/i.test(detail)
+            ? `Disconnected: ${detail} Open Setup and verify the Cloud Text-to-Speech API is enabled and your key's API restriction allows it.`
+            : /invalid|400|key/i.test(detail)
+              ? `Disconnected: ${detail} Double-check that you pasted the full API key in Setup without extra spaces.`
+              : `Disconnected: ${detail}`;
+
+      let feedback = deterministic;
+      let engine = "rules";
+
+      try {
+        if (typeof LanguageModel !== "undefined" && typeof LanguageModel.create === "function") {
+          const avail = typeof LanguageModel.availability === "function" ? await LanguageModel.availability() : "available";
+          if (avail === "available" || avail === "readily") {
+            const session = await Promise.race([
+              LanguageModel.create({
+                systemPrompt: "You are Audibly's built-in Chrome extension troubleshooter. Given a Google Cloud Text-to-Speech diagnostic report, reply in 1 to 2 short, friendly, actionable sentences telling the user what is working or the exact next step to fix it. No markdown."
+              }),
+              new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), 3500))
+            ]);
+            try {
+              const prompt = `Connected: ${connected}\nFree-tier guard: ${settings.freeTierGuard !== false ? "On" : "Off"}\nDiagnostic: ${detail}\nLast playback error: ${lastErr || "none"}`;
+              const aiReply = await Promise.race([
+                session.prompt(prompt),
+                new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), 4000))
+              ]);
+              if (aiReply && aiReply.trim()) {
+                feedback = aiReply.trim();
+                engine = "gemini-nano";
+              }
+            } finally {
+              session.destroy?.();
+            }
+          }
+        }
+      } catch {
+        // Keep deterministic fallback
+      }
+
+      sendResponse({ ok: true, connected, engine, feedback, detail });
+    })();
+    return true;
+  }
+
   if (msg?.type === "CHECK_BUILTIN_AI") {
     checkBuiltInAiStatus().then((res) => sendResponse(res));
     return true;
