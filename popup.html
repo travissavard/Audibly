@@ -36,7 +36,10 @@
     <main id="configuredView" class="hidden">
       <section class="card playback-card">
         <div class="status-row">
-          <span id="statusBadge" class="badge idle">Ready to read</span>
+          <span id="statusBadge" class="badge idle">
+            <span id="statusBadgeFill" class="badge-fill" aria-hidden="true"></span>
+            <span id="statusBadgeLabel" class="badge-label">Ready</span>
+          </span>
           <span id="chunkInfo" class="muted small"></span>
         </div>
 

@@ -15,6 +15,8 @@ const dimOverlayToggle = document.getElementById("dimOverlayToggle");
 const resetUsageBtn = document.getElementById("resetUsageBtn");
 
 const statusBadge = document.getElementById("statusBadge");
+const statusBadgeFill = document.getElementById("statusBadgeFill");
+const statusBadgeLabel = document.getElementById("statusBadgeLabel");
 const chunkInfo = document.getElementById("chunkInfo");
 const previewText = document.getElementById("previewText");
 const errorText = document.getElementById("errorText");
@@ -41,7 +43,12 @@ const freeTierGuardToggle = document.getElementById("freeTierGuardToggle");
 const autoSendToggle = document.getElementById("autoSendToggle");
 
 let currentStatus = "idle";
+let currentIsSample = false;
 let hasConfiguredKey = false;
+let badgeProgressValue = 0;
+let badgeProgressHasRealData = false;
+let badgeProgressRafId = null;
+let badgeProgressLastTs = 0;
 
 function applyTheme(theme) {
   document.body.classList.toggle("theme-dark", theme === "dark");
@@ -131,19 +138,134 @@ function renderUsage(usage) {
   neuralUsageBar.style.width = `${Math.min(100, (neural / 1_000_000) * 100)}%`;
 }
 
+function applyVoiceAccentColors() {
+  if (!statusBadge) return;
+  let accentA = "#8b66e8";
+  let accentB = "#c084fc";
+  let accentBg = "rgba(139, 102, 232, 0.22)";
+
+  try {
+    if (popupVoiceOrb && popupVoiceOrb.complete && popupVoiceOrb.naturalWidth > 0) {
+      const probe = document.createElement("canvas");
+      probe.width = 16;
+      probe.height = 16;
+      const pctx = probe.getContext("2d");
+      if (pctx) {
+        pctx.drawImage(popupVoiceOrb, 0, 0, 16, 16);
+        const pixels = pctx.getImageData(0, 0, 16, 16).data;
+        const samples = [];
+        for (let i = 0; i < pixels.length; i += 4) {
+          const a = pixels[i + 3];
+          if (a < 180) continue;
+          const r = pixels[i], g = pixels[i + 1], b = pixels[i + 2];
+          const max = Math.max(r, g, b), min = Math.min(r, g, b);
+          const sat = max === 0 ? 0 : (max - min) / max;
+          if (sat > 0.18 && max > 55) {
+            samples.push({ r, g, b, lum: 0.299 * r + 0.587 * g + 0.114 * b, sat });
+          }
+        }
+        if (samples.length >= 2) {
+          samples.sort((x, y) => x.lum - y.lum);
+          const deep = samples[Math.floor(samples.length * 0.22)];
+          const bright = samples[Math.floor(samples.length * 0.78)];
+          accentA = `rgb(${deep.r}, ${deep.g}, ${deep.b})`;
+          accentB = `rgb(${bright.r}, ${bright.g}, ${bright.b})`;
+          accentBg = `rgba(${deep.r}, ${deep.g}, ${deep.b}, 0.28)`;
+        }
+      }
+    }
+  } catch {
+    // Fallback to default violet accent
+  }
+
+  statusBadge.style.setProperty("--voice-accent-a", accentA);
+  statusBadge.style.setProperty("--voice-accent-b", accentB);
+  statusBadge.style.setProperty("--voice-accent-bg", accentBg);
+}
+
+function setBadgeFillPercent(pct) {
+  if (!statusBadgeFill) return;
+  const clamped = Math.max(0, Math.min(100, pct));
+  statusBadgeFill.style.width = `${clamped.toFixed(1)}%`;
+}
+
+function tickBadgeProgress(ts) {
+  if (currentStatus !== "playing" && currentStatus !== "loading") {
+    badgeProgressRafId = null;
+    badgeProgressLastTs = 0;
+    return;
+  }
+  const dt = badgeProgressLastTs ? Math.min(0.05, (ts - badgeProgressLastTs) / 1000) : 0.016;
+  badgeProgressLastTs = ts;
+
+  if (!badgeProgressHasRealData) {
+    // Smooth slow sweep across the fixed-size bar while playing/loading
+    const rate = currentStatus === "loading" ? 0.18 : 0.135;
+    badgeProgressValue += dt * rate;
+    if (badgeProgressValue >= 1) {
+      badgeProgressValue = currentStatus === "playing" && !chrome.runtime.id ? 0 : 0.96;
+    }
+    setBadgeFillPercent(badgeProgressValue * 100);
+  }
+  badgeProgressRafId = window.requestAnimationFrame(tickBadgeProgress);
+}
+
+function syncBadgeProgressAnimation() {
+  if (currentStatus === "playing" || currentStatus === "loading") {
+    if (!badgeProgressRafId) {
+      badgeProgressLastTs = 0;
+      badgeProgressRafId = window.requestAnimationFrame(tickBadgeProgress);
+    }
+  } else {
+    if (badgeProgressRafId) {
+      window.cancelAnimationFrame(badgeProgressRafId);
+      badgeProgressRafId = null;
+    }
+    if (currentStatus === "idle" || currentStatus === "error") {
+      badgeProgressValue = 0;
+      badgeProgressHasRealData = false;
+      setBadgeFillPercent(0);
+    }
+  }
+}
+
 function renderPlaybackState(state) {
+  const prevStatus = currentStatus;
   currentStatus = state.status || "idle";
+  if (typeof state.isSample === "boolean") {
+    currentIsSample = state.isSample;
+  } else if (currentStatus === "idle" || currentStatus === "error") {
+    currentIsSample = false;
+  }
+
+  const isSampleActive = currentIsSample && (currentStatus === "playing" || currentStatus === "paused" || currentStatus === "loading");
+  const isAccentBarActive = currentStatus === "playing" || currentStatus === "paused" || currentStatus === "loading";
 
   const labels = {
     idle: "Ready",
-    loading: "Synthesizing…",
+    loading: "Loading…",
     playing: "Playing",
     paused: "Paused",
     error: "Error"
   };
 
-  statusBadge.textContent = labels[currentStatus] || "Ready";
-  statusBadge.className = `badge ${currentStatus}`;
+  const labelText = isSampleActive ? "SAMPLE" : (labels[currentStatus] || "Ready");
+  if (statusBadgeLabel) statusBadgeLabel.textContent = labelText;
+  else statusBadge.textContent = labelText;
+
+  statusBadge.className = `badge ${currentStatus}${isAccentBarActive ? " has-accent-bar" : ""}${isSampleActive ? " is-sample" : ""}`;
+
+  if (currentStatus === "playing" && prevStatus !== "playing" && prevStatus !== "paused") {
+    badgeProgressValue = 0.04;
+    badgeProgressHasRealData = false;
+    setBadgeFillPercent(4);
+  }
+  if (typeof state.progress === "number" && state.progress > 0 && currentStatus === "playing") {
+    badgeProgressHasRealData = true;
+    badgeProgressValue = state.progress;
+    setBadgeFillPercent(state.progress * 100);
+  }
+  syncBadgeProgressAnimation();
 
   if (state.totalChunks > 1 && (currentStatus === "playing" || currentStatus === "paused" || currentStatus === "loading")) {
     chunkInfo.textContent = `Part ${state.chunkIndex + 1} of ${state.totalChunks}`;
@@ -220,6 +342,7 @@ const orbMotion = {
   rotZ: 0.1,
   phase: 0,
   energy: 0,
+  hovered: false,
   tapImpulse: 0,
   tapHoldUntil: 0
 };
@@ -374,8 +497,12 @@ function tickOrbProceduralMotion(ts) {
   const dt = orbMotion.lastTs ? Math.min(0.05, (ts - orbMotion.lastTs) / 1000) : 0.016;
   orbMotion.lastTs = ts;
 
-  const isActive = currentStatus === "playing" || currentStatus === "loading" || ts < orbMotion.tapHoldUntil;
-  const targetEnergy = currentStatus === "playing" ? 1 : (currentStatus === "loading" ? 0.9 : (ts < orbMotion.tapHoldUntil ? 0.95 : 0));
+  const isActive = currentStatus === "playing" || currentStatus === "loading" || orbMotion.hovered || ts < orbMotion.tapHoldUntil;
+  const targetEnergy = currentStatus === "playing"
+    ? 1
+    : (currentStatus === "loading"
+      ? 0.9
+      : (ts < orbMotion.tapHoldUntil ? 0.95 : (orbMotion.hovered ? 0.58 : 0)));
 
   orbMotion.energy += (targetEnergy - orbMotion.energy) * Math.min(1, dt * 6.0);
   orbMotion.tapImpulse *= Math.exp(-dt * 4.8);
@@ -409,7 +536,7 @@ function syncOrbProceduralMotion(withTapImpulse = false) {
     orbMotion.tapImpulse = 1;
     orbMotion.tapHoldUntil = performance.now() + 2800;
   }
-  const shouldRun = withTapImpulse || currentStatus === "playing" || currentStatus === "loading" || orbMotion.energy > 0.01;
+  const shouldRun = withTapImpulse || orbMotion.hovered || currentStatus === "playing" || currentStatus === "loading" || orbMotion.energy > 0.01;
   if (shouldRun && !orbMotion.rafId) {
     orbMotion.lastTs = 0;
     orbMotion.rafId = window.requestAnimationFrame(tickOrbProceduralMotion);
@@ -419,7 +546,21 @@ function syncOrbProceduralMotion(withTapImpulse = false) {
 }
 
 if (popupVoiceOrb) {
-  popupVoiceOrb.addEventListener("load", () => renderOrbCanvasFrame());
+  popupVoiceOrb.addEventListener("load", () => {
+    applyVoiceAccentColors();
+    renderOrbCanvasFrame();
+  });
+}
+
+if (voiceOrbPlayBtn) {
+  voiceOrbPlayBtn.addEventListener("mouseenter", () => {
+    orbMotion.hovered = true;
+    syncOrbProceduralMotion();
+  });
+  voiceOrbPlayBtn.addEventListener("mouseleave", () => {
+    orbMotion.hovered = false;
+    syncOrbProceduralMotion();
+  });
 }
 
 const ORB_DEMO_PHRASES = [
@@ -452,14 +593,14 @@ if (voiceOrbPlayBtn) {
       orbMotion.tapHoldUntil = 0;
       await chrome.runtime.sendMessage({ type: "PAUSE" });
       if (!chrome.runtime.id) {
-        renderPlaybackState({ status: "paused", totalChunks: 0, chunkIndex: 0, preview: "" });
+        renderPlaybackState({ status: "paused", isSample: currentIsSample, totalChunks: 0, chunkIndex: 0, preview: "" });
       }
       return;
     }
     if (currentStatus === "paused") {
       await chrome.runtime.sendMessage({ type: "RESUME" });
       if (!chrome.runtime.id) {
-        renderPlaybackState({ status: "playing", totalChunks: 0, chunkIndex: 0, preview: "" });
+        renderPlaybackState({ status: "playing", isSample: currentIsSample, totalChunks: 0, chunkIndex: 0, preview: "" });
       }
       return;
     }
@@ -471,13 +612,15 @@ if (voiceOrbPlayBtn) {
     if (!voiceSelect.value) return;
     const [languageCode, voiceName] = voiceSelect.value.split("|");
     const sampleText = pickRandomOrbDemoPhrase();
+    currentIsSample = true;
     if (!chrome.runtime.id) {
-      // Local browser preview mode: toggle into playing state so the two white pause bars + continuous motion are live
-      renderPlaybackState({ status: "playing", totalChunks: 1, chunkIndex: 0, preview: sampleText });
+      // Local browser preview mode: toggle into SAMPLE playing state so the accented loading bar + two white pause bars are live
+      renderPlaybackState({ status: "playing", isSample: true, totalChunks: 1, chunkIndex: 0, preview: sampleText });
     }
     const res = await chrome.runtime.sendMessage({
       type: "SPEAK_TEXT",
       text: sampleText,
+      isSample: true,
       voiceOverride: { languageCode, voiceName }
     });
     if (!res?.ok && res?.error) {
@@ -563,6 +706,7 @@ function syncPopupVoiceOrb() {
     popupVoiceOrb.src = window.AudiblyVoices
       ? window.AudiblyVoices.getVoiceOrbDataUrl(voiceName, gender)
       : `icons/voices/${voiceName}.svg`;
+    applyVoiceAccentColors();
     renderOrbCanvasFrame();
   }
 }

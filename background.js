@@ -309,6 +309,7 @@ function getPublicState() {
     preview: playback.preview,
     error: playback.error,
     progress: playback.progress,
+    isSample: Boolean(playback.isSample),
     totalTokens: playback.totalTokens,
     costEstimate: playback.costEstimate || null
   };
@@ -474,7 +475,7 @@ async function playCurrentChunk(sessionId) {
   }
 }
 
-async function startReading(text, voiceOverride = null, tabId = null, skipAutoPolish = false) {
+async function startReading(text, voiceOverride = null, tabId = null, skipAutoPolish = false, isSample = false) {
   const settings = await getSettings();
   if (!settings.apiKey.trim()) {
     chrome.tabs.create({ url: chrome.runtime.getURL("setup.html?notice=missing_key") });
@@ -503,6 +504,7 @@ async function startReading(text, voiceOverride = null, tabId = null, skipAutoPo
   playback.chunkIndex = 0;
   playback.voiceOverride = voiceOverride || null;
   playback.activeTabId = tabId || null;
+  playback.isSample = Boolean(isSample);
   const totalChars = chunks.reduce((sum, c) => sum + c.length, 0);
   playback.totalTokens = Math.max(1, Math.round(totalChars / 4));
   playback.costEstimate = await computeSelectionCost(totalChars, settings);
@@ -828,7 +830,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
 
   if (msg?.type === "SPEAK_TEXT") {
     const targetTabId = msg.fromOverlay ? (_sender?.tab?.id || playback.activeTabId) : null;
-    startReading(msg.text, msg.voiceOverride || null, targetTabId).then((res) => sendResponse(res));
+    startReading(msg.text, msg.voiceOverride || null, targetTabId, false, Boolean(msg.isSample)).then((res) => sendResponse(res));
     return true;
   }
 
