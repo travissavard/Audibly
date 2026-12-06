@@ -436,7 +436,9 @@ async function playCurrentChunk(sessionId) {
 
   const chunk = playback.chunks[playback.chunkIndex];
   playback.status = "loading";
-  playback.preview = chunk.slice(0, 110) + (chunk.length > 110 ? "…" : "");
+  playback.preview = playback.isSample
+    ? chunk
+    : (chunk.slice(0, 110) + (chunk.length > 110 ? "…" : ""));
   playback.error = "";
   updateUIState();
 

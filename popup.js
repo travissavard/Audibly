@@ -601,6 +601,29 @@ function pickRandomOrbDemoPhrase() {
   return ORB_DEMO_PHRASES[idx];
 }
 
+async function playSelectedVoiceSample() {
+  if (!voiceSelect.value) return;
+  const [languageCode, voiceName] = voiceSelect.value.split("|");
+  const sampleText = pickRandomOrbDemoPhrase();
+  currentIsSample = true;
+  syncOrbProceduralMotion(true);
+  previewText.textContent = `“${sampleText}”`;
+  if (!chrome.runtime.id) {
+    // Local browser preview mode: toggle into SAMPLE playing state with full transcript
+    renderPlaybackState({ status: "playing", isSample: true, totalChunks: 1, chunkIndex: 0, preview: sampleText });
+  }
+  const res = await chrome.runtime.sendMessage({
+    type: "SPEAK_TEXT",
+    text: sampleText,
+    isSample: true,
+    voiceOverride: { languageCode, voiceName }
+  });
+  if (!res?.ok && res?.error) {
+    orbMotion.tapHoldUntil = 0;
+    renderPlaybackState({ status: "error", error: res.error, totalChunks: 0, chunkIndex: 0, preview: "" });
+  }
+}
+
 if (voiceOrbPlayBtn) {
   voiceOrbPlayBtn.addEventListener("click", async () => {
     syncOrbProceduralMotion(true);
@@ -608,14 +631,14 @@ if (voiceOrbPlayBtn) {
       orbMotion.tapHoldUntil = 0;
       await chrome.runtime.sendMessage({ type: "PAUSE" });
       if (!chrome.runtime.id) {
-        renderPlaybackState({ status: "paused", isSample: currentIsSample, totalChunks: 0, chunkIndex: 0, preview: "" });
+        renderPlaybackState({ status: "paused", isSample: currentIsSample, totalChunks: 0, chunkIndex: 0, preview: previewText.textContent.replace(/^“|”$/g, "") });
       }
       return;
     }
     if (currentStatus === "paused") {
       await chrome.runtime.sendMessage({ type: "RESUME" });
       if (!chrome.runtime.id) {
-        renderPlaybackState({ status: "playing", isSample: currentIsSample, totalChunks: 0, chunkIndex: 0, preview: "" });
+        renderPlaybackState({ status: "playing", isSample: currentIsSample, totalChunks: 0, chunkIndex: 0, preview: previewText.textContent.replace(/^“|”$/g, "") });
       }
       return;
     }
@@ -624,24 +647,7 @@ if (voiceOrbPlayBtn) {
       await chrome.runtime.sendMessage({ type: "STOP" });
       return;
     }
-    if (!voiceSelect.value) return;
-    const [languageCode, voiceName] = voiceSelect.value.split("|");
-    const sampleText = pickRandomOrbDemoPhrase();
-    currentIsSample = true;
-    if (!chrome.runtime.id) {
-      // Local browser preview mode: toggle into SAMPLE playing state so the accented loading bar + two white pause bars are live
-      renderPlaybackState({ status: "playing", isSample: true, totalChunks: 1, chunkIndex: 0, preview: sampleText });
-    }
-    const res = await chrome.runtime.sendMessage({
-      type: "SPEAK_TEXT",
-      text: sampleText,
-      isSample: true,
-      voiceOverride: { languageCode, voiceName }
-    });
-    if (!res?.ok && res?.error) {
-      orbMotion.tapHoldUntil = 0;
-      renderPlaybackState({ status: "error", error: res.error, totalChunks: 0, chunkIndex: 0, preview: "" });
-    }
+    await playSelectedVoiceSample();
   });
 }
 
@@ -730,6 +736,7 @@ voiceSelect.addEventListener("change", async () => {
   const [languageCode, voiceName] = voiceSelect.value.split("|");
   syncPopupVoiceOrb();
   await chrome.storage.local.set({ languageCode, voiceName });
+  await playSelectedVoiceSample();
 });
 
 speedSlider.addEventListener("input", () => {
