@@ -182,10 +182,83 @@ body.theme-dark .setup-pill-btn:hover {
   margin: 12px 0 10px;
 }
 
+.hero-orb-btn {
+  position: relative;
+  width: 50px;
+  height: 50px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.14s ease, box-shadow 0.18s ease;
+}
+
+.hero-orb-btn:hover {
+  transform: scale(1.06);
+}
+
+.hero-orb-btn:active {
+  transform: scale(0.95);
+}
+
+.hero-orb-btn:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
 .hero-orb {
   width: 48px;
   height: 48px;
-  flex-shrink: 0;
+  display: block;
+  border-radius: 50%;
+  transition: filter 0.15s ease;
+}
+
+.hero-orb-btn:hover .hero-orb {
+  filter: brightness(0.92);
+}
+
+.hero-orb-badge {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
+  line-height: 1;
+  padding-left: 2px;
+  color: #ffffff;
+  background: transparent;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+  opacity: 0.92;
+  pointer-events: none;
+  transition: opacity 0.15s ease, transform 0.15s ease;
+}
+
+.hero-orb-btn:hover .hero-orb-badge {
+  opacity: 1;
+  transform: scale(1.14);
+}
+
+.hero-orb-btn.is-playing {
+  box-shadow: 0 0 0 3px rgba(139, 102, 232, 0.35);
+}
+
+.hero-orb-btn.is-playing .hero-orb-badge,
+.hero-orb-btn.is-loading .hero-orb-badge {
+  padding-left: 0;
+  font-size: 14px;
+  opacity: 1;
+}
+
+.hero-orb-btn.is-paused .hero-orb-badge {
+  opacity: 1;
 }
 
 .voice-hero-meta {
@@ -435,18 +508,31 @@ input[type="range"] {
   gap: 6px;
   padding: 6px 14px;
   border-radius: 999px;
+  border: 1px solid transparent;
   background: #ffdd00;
   color: #1f2937;
   font-size: 12px;
   font-weight: 800;
   text-decoration: none;
   box-shadow: 0 2px 8px rgba(234, 179, 8, 0.28);
-  transition: transform 0.12s ease, background 0.15s ease;
+  transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease;
 }
 
 .coffee-link:hover {
   background: #facc15;
   transform: translateY(-1px);
+}
+
+body.theme-dark .coffee-link {
+  background: rgba(250, 204, 21, 0.12);
+  color: #fde68a;
+  border-color: rgba(250, 204, 21, 0.28);
+  box-shadow: none;
+}
+
+body.theme-dark .coffee-link:hover {
+  background: rgba(250, 204, 21, 0.2);
+  border-color: rgba(250, 204, 21, 0.45);
 }
 
 .tagline {

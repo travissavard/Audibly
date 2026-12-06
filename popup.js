@@ -26,6 +26,8 @@ const polishReadBtn = document.getElementById("polishReadBtn");
 
 const voiceSelect = document.getElementById("voiceSelect");
 const popupVoiceOrb = document.getElementById("popupVoiceOrb");
+const voiceOrbPlayBtn = document.getElementById("voiceOrbPlayBtn");
+const voiceOrbBadge = document.getElementById("voiceOrbBadge");
 const speedSlider = document.getElementById("speedSlider");
 const speedValue = document.getElementById("speedValue");
 
@@ -151,7 +153,7 @@ function renderPlaybackState(state) {
   if (state.preview && currentStatus !== "idle") {
     previewText.textContent = `“${state.preview}”`;
   } else {
-    previewText.innerHTML = "Highlight text on any page, right-click, and choose <strong>Read selected text aloud</strong>.";
+    previewText.innerHTML = "Highlight text on any page, right-click, and choose <strong>Send to Audibly</strong>.";
   }
 
   if (state.error && currentStatus === "error") {
@@ -169,6 +171,80 @@ function renderPlaybackState(state) {
   if (pauseLabel) pauseLabel.textContent = currentStatus === "paused" ? "Resume" : "Pause";
   else pauseResumeBtn.textContent = currentStatus === "paused" ? "Resume" : "Pause";
   stopBtn.disabled = !isActive;
+
+  if (voiceOrbPlayBtn && voiceOrbBadge) {
+    voiceOrbPlayBtn.classList.toggle("is-playing", currentStatus === "playing");
+    voiceOrbPlayBtn.classList.toggle("is-paused", currentStatus === "paused");
+    voiceOrbPlayBtn.classList.toggle("is-loading", currentStatus === "loading");
+    if (currentStatus === "playing") {
+      voiceOrbBadge.textContent = "❚❚";
+      voiceOrbPlayBtn.title = "Pause playback";
+      voiceOrbPlayBtn.setAttribute("aria-label", "Pause playback");
+    } else if (currentStatus === "paused") {
+      voiceOrbBadge.textContent = "▶";
+      voiceOrbPlayBtn.title = "Resume playback";
+      voiceOrbPlayBtn.setAttribute("aria-label", "Resume playback");
+    } else if (currentStatus === "loading") {
+      voiceOrbBadge.textContent = "⋯";
+      voiceOrbPlayBtn.title = "Stop synthesizing";
+      voiceOrbPlayBtn.setAttribute("aria-label", "Stop synthesizing");
+    } else {
+      voiceOrbBadge.textContent = "▶";
+      voiceOrbPlayBtn.title = "Tap to play voice preview";
+      voiceOrbPlayBtn.setAttribute("aria-label", "Play voice preview");
+    }
+  }
+}
+
+const ORB_DEMO_PHRASES = [
+  "Welcome to Audibly! Highlight any paragraph on the web, right-click, and let your browser read it aloud naturally.",
+  "On December 5th, 2026, revenue rose 14.8% to $2,450,000—beating Q3 estimates by nearly three-quarters of a million.",
+  "The HTTPS API returns Base64 MP3 audio over JSON, keeping latency below 250 milliseconds across Chrome tabs.",
+  "Although the thorough colonel read the draught through twice, he still wondered how to pronounce Worcestershire sauce.",
+  "Wait—have you ever noticed how much easier it is to proofread an email when you actually hear it spoken back to you?",
+  "Bioluminescent phytoplankton illuminate coastal tides through an enzymatic reaction involving luciferin and oxygen.",
+  "\"Grab your headphones,\" she laughed. \"We have a twenty-minute walk, and this long-form essay is finally getting good.\"",
+  "From Reykjavik to Kyoto and Buenos Aires, travelers rely on clear audio guides to explore unfamiliar neighborhoods.",
+  "Breaking update: researchers unveiled a lightweight battery capable of charging from zero to eighty percent in under six minutes.",
+  "Rain tapped softly against the windowpane as the kettle began to hum, turning a quiet afternoon into the perfect time to listen."
+];
+let lastOrbPhraseIndex = -1;
+
+function pickRandomOrbDemoPhrase() {
+  let idx = Math.floor(Math.random() * ORB_DEMO_PHRASES.length);
+  if (idx === lastOrbPhraseIndex) {
+    idx = (idx + 1) % ORB_DEMO_PHRASES.length;
+  }
+  lastOrbPhraseIndex = idx;
+  return ORB_DEMO_PHRASES[idx];
+}
+
+if (voiceOrbPlayBtn) {
+  voiceOrbPlayBtn.addEventListener("click", async () => {
+    if (currentStatus === "playing") {
+      await chrome.runtime.sendMessage({ type: "PAUSE" });
+      return;
+    }
+    if (currentStatus === "paused") {
+      await chrome.runtime.sendMessage({ type: "RESUME" });
+      return;
+    }
+    if (currentStatus === "loading") {
+      await chrome.runtime.sendMessage({ type: "STOP" });
+      return;
+    }
+    if (!voiceSelect.value) return;
+    const [languageCode, voiceName] = voiceSelect.value.split("|");
+    const sampleText = pickRandomOrbDemoPhrase();
+    const res = await chrome.runtime.sendMessage({
+      type: "SPEAK_TEXT",
+      text: sampleText,
+      voiceOverride: { languageCode, voiceName }
+    });
+    if (!res?.ok && res?.error) {
+      renderPlaybackState({ status: "error", error: res.error, totalChunks: 0, chunkIndex: 0, preview: "" });
+    }
+  });
 }
 
 pauseResumeBtn.addEventListener("click", async () => {

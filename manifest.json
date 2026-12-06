@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Audibly — Read Aloud for Google Cloud TTS",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Guided setup for Google Cloud Text-to-Speech and one-click right-click read-aloud for selected text or web pages.",
   "permissions": [
     "contextMenus",
