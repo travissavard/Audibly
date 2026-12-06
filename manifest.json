@@ -1,0 +1,37 @@
+{
+  "manifest_version": 3,
+  "name": "Audibly — Read Aloud for Google Cloud TTS",
+  "version": "1.0.0",
+  "description": "Guided setup for Google Cloud Text-to-Speech and one-click right-click read-aloud for selected text or web pages.",
+  "permissions": [
+    "contextMenus",
+    "storage",
+    "offscreen",
+    "activeTab",
+    "scripting"
+  ],
+  "host_permissions": [
+    "https://texttospeech.googleapis.com/*"
+  ],
+  "optional_host_permissions": [
+    "https://console.cloud.google.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Audibly — Google TTS Reader",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "options_page": "setup.html",
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
+}

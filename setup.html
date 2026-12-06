@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Audibly — Google Cloud TTS Setup</title>
+  <link rel="stylesheet" href="setup.css">
+</head>
+<body>
+  <div class="container">
+    <header class="header">
+      <div class="brand">
+        <img src="assets/brand/audibly.svg" alt="Audibly icon" class="logo">
+        <div class="brand-text">
+          <h1>Audibly Setup Guide</h1>
+          <p class="subtitle">Connect your own Google Cloud Text-to-Speech API key to use Google's free monthly tier directly in Chrome.</p>
+        </div>
+        <div class="header-actions">
+          <button id="openSetupSettingsBtn" type="button" class="btn secondary small-btn settings-trigger">
+            <img src="assets/controls/settings.svg" alt="" class="inline-ctrl-icon">
+            <span>Settings</span>
+          </button>
+          <button id="openApiTermsBtn" type="button" class="btn ghost small-btn terms-trigger">API Costs &amp; Terms</button>
+        </div>
+      </div>
+    </header>
+
+    <div id="missingNotice" class="banner warning hidden">
+      Add and save your Google Cloud TTS API key below before using <strong>Read aloud</strong>.
+    </div>
+
+    <section class="free-tier-card">
+      <h2>How Does Audibly Work?</h2>
+      <p class="how-intro">
+        Audibly sends only the text you select directly from Chrome to your own Google Cloud Text-to-Speech API key—letting you use Google's generous free monthly allowance with no middleman or subscription.
+      </p>
+      <div class="tier-stack">
+        <!-- 1. Standard Voices -->
+        <div class="tier">
+          <div class="tier-top">
+            <span class="tier-badge standard">Standard Voices</span>
+            <span class="checked-date">As of Dec 5, 2026</span>
+          </div>
+          <strong>4,000,000 chars / month</strong>
+          <p>What Google gives for free as of Dec 5, 2026 (~60+ hours/month of reading).</p>
+          <div class="voice-filter-bar" data-category="standard">
+            <input id="standardVoiceSearch" type="search" class="voice-search-input" placeholder="Filter Standard voices (e.g. en-GB, Male)…" aria-label="Filter Standard voices">
+            <div class="filter-pills" id="standardFilterPills">
+              <button type="button" class="filter-pill active" data-filter="all">All</button>
+              <button type="button" class="filter-pill" data-filter="en-US">US</button>
+              <button type="button" class="filter-pill" data-filter="en-GB">UK</button>
+              <button type="button" class="filter-pill" data-filter="en-AU">AU</button>
+              <button type="button" class="filter-pill" data-filter="en-IN">IN</button>
+              <button type="button" class="filter-pill" data-filter="Male">Male</button>
+              <button type="button" class="filter-pill" data-filter="Female">Female</button>
+            </div>
+          </div>
+          <div id="standardVoiceList" class="voice-list" role="listbox" aria-label="Standard voices"></div>
+        </div>
+
+        <!-- 2. WaveNet Voices -->
+        <div class="tier">
+          <div class="tier-top">
+            <span class="tier-badge wavenet">WaveNet Voices</span>
+            <span class="checked-date">As of Dec 5, 2026</span>
+          </div>
+          <strong>4,000,000 chars / month</strong>
+          <p>DeepMind generative neural voices—what Google gives for free as of Dec 5, 2026.</p>
+          <div class="voice-filter-bar" data-category="wavenet">
+            <input id="wavenetVoiceSearch" type="search" class="voice-search-input" placeholder="Filter WaveNet voices (e.g. en-US, Female)…" aria-label="Filter WaveNet voices">
+            <div class="filter-pills" id="wavenetFilterPills">
+              <button type="button" class="filter-pill active" data-filter="all">All</button>
+              <button type="button" class="filter-pill" data-filter="en-US">US</button>
+              <button type="button" class="filter-pill" data-filter="en-GB">UK</button>
+              <button type="button" class="filter-pill" data-filter="en-AU">AU</button>
+              <button type="button" class="filter-pill" data-filter="en-IN">IN</button>
+              <button type="button" class="filter-pill" data-filter="Male">Male</button>
+              <button type="button" class="filter-pill" data-filter="Female">Female</button>
+            </div>
+          </div>
+          <div id="wavenetVoiceList" class="voice-list" role="listbox" aria-label="WaveNet voices"></div>
+        </div>
+
+        <!-- 3. Neural2 Voices -->
+        <div class="tier">
+          <div class="tier-top">
+            <span class="tier-badge neural">Neural2 Voices</span>
+            <span class="checked-date">As of Dec 5, 2026</span>
+          </div>
+          <strong>1,000,000 chars / month</strong>
+          <p>Expressive custom-trained neural voices—what Google gives for free as of Dec 5, 2026 (~15+ hours/month).</p>
+          <div class="voice-filter-bar" data-category="neural2">
+            <input id="neural2VoiceSearch" type="search" class="voice-search-input" placeholder="Filter Neural2 voices (e.g. en-GB, Female)…" aria-label="Filter Neural2 voices">
+            <div class="filter-pills" id="neural2FilterPills">
+              <button type="button" class="filter-pill active" data-filter="all">All</button>
+              <button type="button" class="filter-pill" data-filter="en-US">US</button>
+              <button type="button" class="filter-pill" data-filter="en-GB">UK</button>
+              <button type="button" class="filter-pill" data-filter="en-AU">AU</button>
+              <button type="button" class="filter-pill" data-filter="en-IN">IN</button>
+              <button type="button" class="filter-pill" data-filter="Male">Male</button>
+              <button type="button" class="filter-pill" data-filter="Female">Female</button>
+            </div>
+          </div>
+          <div id="neural2VoiceList" class="voice-list" role="listbox" aria-label="Neural2 voices"></div>
+        </div>
+
+        <!-- 4. Chirp 3: HD Voices -->
+        <div class="tier">
+          <div class="tier-top">
+            <span class="tier-badge chirp">Chirp 3: HD Voices</span>
+            <span class="checked-date">As of Dec 5, 2026</span>
+          </div>
+          <strong>1,000,000 chars / month</strong>
+          <p>Next-generation HD voices—what Google gives for free as of Dec 5, 2026 (~15+ hours/month).</p>
+          <div class="voice-filter-bar" data-category="chirp3">
+            <input id="chirp3VoiceSearch" type="search" class="voice-search-input" placeholder="Filter Chirp 3: HD voices (e.g. Aoede, Puck)…" aria-label="Filter Chirp 3: HD voices">
+            <div class="filter-pills" id="chirp3FilterPills">
+              <button type="button" class="filter-pill active" data-filter="all">All</button>
+              <button type="button" class="filter-pill" data-filter="Male">Male</button>
+              <button type="button" class="filter-pill" data-filter="Female">Female</button>
+            </div>
+          </div>
+          <div id="chirp3VoiceList" class="voice-list" role="listbox" aria-label="Chirp 3: HD voices"></div>
+        </div>
+      </div>
+      <div id="voicePreviewStatus" class="status info hidden"></div>
+      <p class="voice-hint">Tip: Selecting a voice plays a random sample line. <strong>Press &amp; hold ▶</strong> (or right-click ▶) to pick from all 10 pronunciation scripts.</p>
+      <p class="note">
+        Your API key is stored locally in Chrome (<code>chrome.storage.local</code>) and sent only to
+        <code>texttospeech.googleapis.com</code>. Google Cloud requires a billing account on the project to activate the free tier—you can set a $1 budget alert in Google Cloud Billing for peace of mind.
+      </p>
+    </section>
+
+    <section class="assisted-card">
+      <div class="assisted-header">
+        <div>
+          <h2>Optional: Assisted Auto-Walkthrough</h2>
+          <p class="note">
+            With your permission, Audibly will: (1) reuse any existing <code>Audibly-*</code> project or create <strong>Audibly-Chrome</strong>, (2) verify free-tier billing status (never entering payment info or enabling paid upgrades), (3) enable <strong>Cloud Text-to-Speech API</strong>, (4) create a restricted API key, and (5) automatically revoke its temporary Cloud Console permission when done. Audibly's <strong>Free-Tier Guard</strong> is ON by default to block usage before any paid tier is reached.
+          </p>
+        </div>
+        <span id="aiStatusBadge" class="ai-badge">Checking Chrome AI…</span>
+      </div>
+
+      <label class="checkbox-row">
+        <input id="closeTabCheckbox" type="checkbox" checked>
+        <span>Close the Google Cloud helper tab automatically after the key is saved</span>
+      </label>
+
+      <div class="actions">
+        <button id="startAssistedBtn" type="button" class="btn primary">Allow &amp; Run Assisted Setup</button>
+        <button id="stopAssistedBtn" type="button" class="btn danger-ghost hidden">Stop &amp; Take Over</button>
+        <button id="copyGeminiPromptBtn" type="button" class="btn ghost">Copy Prompt for Gemini in Chrome</button>
+      </div>
+
+      <div id="assistedStatusMsg" class="status hidden"></div>
+      <div id="assistedLogBox" class="assisted-log hidden" aria-live="polite"></div>
+    </section>
+
+    <h2 class="section-heading">Manual Setup Walkthrough</h2>
+
+    <ol class="steps">
+      <li class="step">
+        <div class="step-num">1</div>
+        <div class="step-body">
+          <div class="step-head">
+            <h3>Create (or select) a Google Cloud Project</h3>
+            <button type="button" class="step-play-btn" data-step="1" data-step-title="Step 1: Project &amp; Free-Tier Billing" title="Run Assisted Setup for Step 1">▶ Assist</button>
+          </div>
+          <p>Sign in with your Google account and create a new project (for example, <em>Audibly-Chrome</em>).</p>
+          <a class="btn secondary" href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener">
+            Open Google Cloud Project Creator ↗
+          </a>
+        </div>
+      </li>
+
+      <li class="step">
+        <div class="step-num">2</div>
+        <div class="step-body">
+          <div class="step-head">
+            <h3>Enable the Cloud Text-to-Speech API</h3>
+            <button type="button" class="step-play-btn" data-step="2" data-step-title="Step 2: Enable Cloud Text-to-Speech API" title="Run Assisted Setup for Step 2">▶ Assist</button>
+          </div>
+          <p>Make sure your new project is selected at the top of the page, then click <strong>Enable</strong>. (If prompted to link a billing account, link one to unlock the free monthly quota.)</p>
+          <a class="btn secondary" href="https://console.cloud.google.com/apis/library/texttospeech.googleapis.com" target="_blank" rel="noopener">
+            Open Cloud Text-to-Speech API ↗
+          </a>
+          <figure class="guide-figure">
+            <img src="guide/step2-enable-api.png" alt="Click Enable on the Cloud Text-to-Speech API page" class="guide-img" data-zoom="guide/step2-enable-api.png">
+            <figcaption>Click <strong>Enable</strong> and wait a few seconds for the API to activate. (Click any screenshot to enlarge.)</figcaption>
+          </figure>
+        </div>
+      </li>
+
+      <li class="step">
+        <div class="step-num">3</div>
+        <div class="step-body">
+          <div class="step-head">
+            <h3>Create &amp; Restrict Your API Key</h3>
+            <button type="button" class="step-play-btn" data-step="3" data-step-title="Step 3: Create &amp; Restrict API Key" title="Run Assisted Setup for Step 3">▶ Assist</button>
+          </div>
+          <p>Open the Credentials page, then follow the 5 quick clicks shown below:</p>
+          <ol class="substeps">
+            <li>Click <strong>+ Create credentials → API key</strong>.</li>
+            <li>In the right-hand drawer, click <strong>Select API restrictions</strong>.</li>
+            <li>Type <code>Cloud Text-to-Speech API</code> in the filter, check its box, and click <strong>OK</strong>.</li>
+            <li>Confirm <strong>Cloud Text-to-Speech API</strong> appears under <em>Selected APIs</em>, leave <strong>Application restrictions</strong> set to <strong>None</strong>, and click <strong>Create</strong>.</li>
+            <li>Click the <strong>Copy</strong> icon next to your new API key.</li>
+          </ol>
+          <a class="btn secondary" href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener">
+            Open API Credentials Page ↗
+          </a>
+
+          <div class="walkthrough" id="credWalkthrough">
+            <div class="walkthrough-tabs" role="tablist">
+              <button type="button" class="tab active" data-slide="0">1. Create</button>
+              <button type="button" class="tab" data-slide="1">2. Restrictions</button>
+              <button type="button" class="tab" data-slide="2">3. Select TTS</button>
+              <button type="button" class="tab" data-slide="3">4. Confirm</button>
+              <button type="button" class="tab" data-slide="4">5. Copy Key</button>
+            </div>
+            <figure class="guide-figure">
+              <img id="walkthroughImg" src="guide/step3a-create-credentials.png" alt="Create credentials step" class="guide-img" data-zoom="guide/step3a-create-credentials.png">
+              <figcaption id="walkthroughCaption">1. Click <strong>+ Create credentials</strong> and choose <strong>API key</strong>.</figcaption>
+            </figure>
+            <div class="walkthrough-nav">
+              <button type="button" id="prevSlideBtn" class="btn ghost small-btn" disabled>← Previous</button>
+              <span id="slideCounter" class="slide-counter">1 / 5</span>
+              <button type="button" id="nextSlideBtn" class="btn secondary small-btn">Next →</button>
+            </div>
+          </div>
+        </div>
+      </li>
+
+      <li class="step">
+        <div class="step-num">4</div>
+        <div class="step-body">
+          <div class="step-head">
+            <h3>Paste Your API Key &amp; Verify</h3>
+            <button type="button" class="step-play-btn" data-step="4" data-step-title="Step 4: Verify Saved API Key" title="Run Assisted Check for Step 4">▶ Assist</button>
+          </div>
+          <p>Paste the key below and click <strong>Validate &amp; Save</strong> to confirm it works.</p>
+
+          <div class="key-row">
+            <input id="apiKeyInput" type="password" placeholder="AIzaSy..." autocomplete="off" spellcheck="false">
+            <button id="toggleVisibilityBtn" type="button" class="btn ghost">Show</button>
+          </div>
+
+          <div class="actions">
+            <button id="saveKeyBtn" type="button" class="btn primary">Validate &amp; Save Key</button>
+            <button id="testVoiceBtn" type="button" class="btn secondary" disabled>Test Voice</button>
+            <button id="clearKeyBtn" type="button" class="btn danger-ghost hidden">Remove Key</button>
+          </div>
+
+          <div id="statusMsg" class="status hidden"></div>
+        </div>
+      </li>
+    </ol>
+
+    <section class="howto-card">
+      <h2>How to Use Audibly</h2>
+      <ul>
+        <li>Highlight any text on any web page, <strong>right-click</strong>, and select <strong>Send to Audibly</strong>.</li>
+        <li>Or right-click anywhere on an article and select <strong>Send page to Audibly</strong>.</li>
+        <li>Click the <strong>Audibly</strong> icon in your Chrome toolbar to pause, stop, switch voices, adjust speed &amp; pitch, polish text with Gemini, or check your monthly free-tier usage.</li>
+      </ul>
+    </section>
+
+    <footer class="setup-footer">
+      <p>Enjoying Audibly for free? Optional support helps keep it updated:</p>
+      <a class="coffee-btn" href="https://buymeacoffee.com/travissavard" target="_blank" rel="noopener">☕ Buy me a coffee</a>
+    </footer>
+  </div>
+
+  <div id="lightbox" class="lightbox hidden" role="dialog" aria-modal="true">
+    <button type="button" id="lightboxClose" class="lightbox-close" aria-label="Close">×</button>
+    <img id="lightboxImg" src="" alt="Enlarged screenshot">
+  </div>
+
+  <!-- Modal 1: Choose Scope (This & After vs This Only) -->
+  <div id="stepScopeModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="stepScopeTitle">
+    <div class="modal-card">
+      <h3 id="stepScopeTitle">Choose How Far Assisted Setup Should Run</h3>
+      <p id="stepScopeSubtitle" class="modal-lead">Selected block: Step 1</p>
+      <div class="scope-choices">
+        <button type="button" id="scopeFromHereBtn" class="scope-choice">
+          <strong>This &amp; After</strong>
+          <span>Run this block and all of the following blocks after it.</span>
+        </button>
+        <button type="button" id="scopeSingleBtn" class="scope-choice">
+          <strong>This Only</strong>
+          <span>Only run this block, then stop and return control to you.</span>
+        </button>
+      </div>
+      <div class="modal-actions">
+        <button type="button" id="cancelScopeModalBtn" class="btn secondary">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 2: Gemini / Chrome AI Usage Reminder (Separate from Google Cloud TTS API Billing) -->
+  <div id="assistedConfirmModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="assistedConfirmTitle">
+    <div class="modal-card">
+      <h3 id="assistedConfirmTitle">Gemini &amp; Model Usage Reminder</h3>
+      <p class="modal-lead">
+        Are you sure? Running Assisted Setup (<strong id="confirmScopeLabel">All steps</strong>) may use <strong>Gemini in Chrome / Chrome Built-in AI</strong> and may count toward your model usage allotment or incur costs depending on your plan.
+      </p>
+      <div class="modal-section-title">Actions in Audibly that can trigger Gemini / AI model usage:</div>
+      <ul class="modal-list">
+        <li><strong>Assisted Auto-Walkthrough:</strong> Running full setup or <em>This &amp; After</em> from any step.</li>
+        <li><strong>Per-Step Assist (▶):</strong> Running <em>This Only</em> on Step 1 (Project), Step 2 (Enable API), or Step 3 (Create &amp; Restrict Key).</li>
+        <li><strong>AI Recovery Loop:</strong> On-device Gemini Nano fallback prompts if a Google Cloud Console screen layout changes unexpectedly.</li>
+        <li><strong>Copy Prompt for Gemini in Chrome:</strong> Pasting the copied setup prompt into Chrome's Gemini side panel.</li>
+      </ul>
+      <p class="modal-footnote">
+        Audibly will request temporary permission on <code>console.cloud.google.com</code> and automatically revoke it when finished. You can click <strong>Stop &amp; Take Over</strong> at any moment. <em>(Google Cloud Text-to-Speech API character usage is tracked separately under "API Costs &amp; Terms".)</em>
+      </p>
+      <div class="modal-actions">
+        <button type="button" id="cancelAssistedModalBtn" class="btn secondary">Cancel (Use Manual Setup)</button>
+        <button type="button" id="confirmAssistedModalBtn" class="btn primary">Yes, Allow &amp; Start</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 3: Startup Warning — Google Cloud TTS API Costs, Limits & Google Terms (Separate from Gemini Usage) -->
+  <div id="apiTermsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="apiTermsTitle">
+    <div class="modal-card modal-wide">
+      <h3 id="apiTermsTitle">Before You Start: Google Cloud TTS API Costs &amp; Terms</h3>
+      <p class="modal-lead">
+        Audibly connects directly to <strong>your own Google Cloud Text-to-Speech API key</strong>. Google provides a generous free monthly tier (as of Dec 5, 2026: <strong>4M Standard chars/mo</strong> and <strong>1M Neural2/WaveNet chars/mo</strong>), but usage beyond Google's free tier is billed by Google Cloud at pay-as-you-go rates.
+      </p>
+      <div class="modal-section-title">Actions in Audibly that consume Google Cloud TTS API character quota:</div>
+      <ul class="modal-list">
+        <li><strong>Right-click → Read selected text aloud</strong> and <strong>Read page aloud</strong>.</li>
+        <li><strong>Toolbar Popup:</strong> Clicking <strong>Read Selection</strong> or <strong>Read Page</strong>.</li>
+        <li><strong>Voice Previews:</strong> Clicking the <strong>▶</strong> preview buttons in <em>How Does Audibly Work?</em> or <strong>Test Voice</strong> in Step 4.</li>
+        <li><em>Free / metadata-only:</em> Validating your API key (<code>/v1/voices</code>) does not consume TTS character quota.</li>
+      </ul>
+      <div class="modal-section-title">Safeguards &amp; Google Terms:</div>
+      <ul class="modal-list">
+        <li><strong>Free-Tier Guard (ON by default):</strong> Audibly estimates your monthly characters locally and stops requests at 95% of Google's free limits—however, your <strong>Google Cloud Billing Console</strong> is always the official source of truth.</li>
+        <li><strong>Independent Tool &amp; Google Terms:</strong> Audibly is not affiliated with Google. Your API key is stored locally in Chrome only. By creating and using a Google Cloud API key, you agree to Google's policies:
+          <a href="https://cloud.google.com/terms" target="_blank" rel="noopener">Google Cloud Terms of Service ↗</a>,
+          <a href="https://cloud.google.com/text-to-speech/pricing" target="_blank" rel="noopener">TTS Pricing ↗</a>, and
+          <a href="https://policies.google.com/privacy" target="_blank" rel="noopener">Google Privacy Policy ↗</a>.
+        </li>
+      </ul>
+      <div class="modal-actions">
+        <button type="button" id="ackApiTermsBtn" class="btn primary">I Understand — Continue</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 4: Settings & Optional Features -->
+  <div id="setupSettingsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="setupSettingsTitle">
+    <div class="modal-card">
+      <h3 id="setupSettingsTitle">Settings &amp; Optional Features</h3>
+      <p class="modal-lead">Customize how Audibly looks, polishes text, and behaves on webpages.</p>
+      <div class="setup-settings-list">
+        <label class="setup-setting-item">
+          <div>
+            <strong>Dark appearance</strong>
+            <span>Switch Audibly between studio light and dark themes.</span>
+          </div>
+          <input id="setupDarkThemeToggle" type="checkbox">
+        </label>
+        <label class="setup-setting-item">
+          <div>
+            <strong>Auto-polish with Gemini before reading</strong>
+            <span>Spell out numbers, dates, and abbreviations for natural spoken tone.</span>
+          </div>
+          <input id="setupAutoPolishToggle" type="checkbox">
+        </label>
+        <label class="setup-setting-item">
+          <div>
+            <strong>Auto-send on "Send to Audibly"</strong>
+            <span>Send immediately on right-click (off = review exact cost on overlay first).</span>
+          </div>
+          <input id="setupAutoSendToggle" type="checkbox" checked>
+        </label>
+        <label class="setup-setting-item">
+          <div>
+            <strong>Floating webpage mini-player</strong>
+            <span>Show the Spotify-style overlay on webpages while reading.</span>
+          </div>
+          <input id="setupShowOverlayToggle" type="checkbox" checked>
+        </label>
+        <label class="setup-setting-item">
+          <div>
+            <strong>Auto-lighten overlay while browsing</strong>
+            <span>Soften the mini-player into a lighter frosted pill when you scroll.</span>
+          </div>
+          <input id="setupDimOverlayToggle" type="checkbox" checked>
+        </label>
+        <label class="setup-setting-item">
+          <div>
+            <strong>Free-Tier Guard</strong>
+            <span>Block requests near 95% of Google's free monthly allowance.</span>
+          </div>
+          <input id="setupFreeTierGuardToggle" type="checkbox" checked>
+        </label>
+      </div>
+      <div class="modal-actions">
+        <button type="button" id="closeSetupSettingsBtn" class="btn primary">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Popover: Hold Play Button to Pick Any of the 10 Demo Scripts -->
+  <div id="voiceScriptPopover" class="script-popover hidden" role="menu" aria-label="Choose a demo script to play">
+    <div class="script-popover-header">
+      <span id="scriptPopoverVoiceLabel">Demo Scripts (10)</span>
+      <button type="button" id="closeScriptPopoverBtn" class="script-popover-close" aria-label="Close">×</button>
+    </div>
+    <div id="scriptPopoverList" class="script-popover-list"></div>
+  </div>
+
+  <script src="voices.js"></script>
+  <script src="setup.js"></script>
+</body>
+</html>

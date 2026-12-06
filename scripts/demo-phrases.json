@@ -1,0 +1,70 @@
+{
+  "voices": [
+    { "languageCode": "en-US", "name": "en-US-Standard-C", "label": "US English — Female (Standard C)", "tier": "standard" },
+    { "languageCode": "en-US", "name": "en-US-Standard-D", "label": "US English — Male (Standard D)", "tier": "standard" },
+    { "languageCode": "en-US", "name": "en-US-Standard-E", "label": "US English — Female (Standard E)", "tier": "standard" },
+    { "languageCode": "en-US", "name": "en-US-Standard-I", "label": "US English — Male (Standard I)", "tier": "standard" },
+    { "languageCode": "en-GB", "name": "en-GB-Standard-A", "label": "UK English — Female (Standard A)", "tier": "standard" },
+    { "languageCode": "en-GB", "name": "en-GB-Standard-B", "label": "UK English — Male (Standard B)", "tier": "standard" },
+    { "languageCode": "en-AU", "name": "en-AU-Standard-A", "label": "AU English — Female (Standard A)", "tier": "standard" },
+    { "languageCode": "en-US", "name": "en-US-Neural2-C", "label": "US English — Female (Neural2 C)", "tier": "neural" },
+    { "languageCode": "en-US", "name": "en-US-Neural2-D", "label": "US English — Male (Neural2 D)", "tier": "neural" },
+    { "languageCode": "en-US", "name": "en-US-Neural2-F", "label": "US English — Female (Neural2 F)", "tier": "neural" },
+    { "languageCode": "en-US", "name": "en-US-Neural2-J", "label": "US English — Male (Neural2 J)", "tier": "neural" },
+    { "languageCode": "en-GB", "name": "en-GB-Neural2-A", "label": "UK English — Female (Neural2 A)", "tier": "neural" },
+    { "languageCode": "en-GB", "name": "en-GB-Neural2-B", "label": "UK English — Male (Neural2 B)", "tier": "neural" },
+    { "languageCode": "en-US", "name": "en-US-Wavenet-D", "label": "US English — Male (WaveNet D)", "tier": "neural" }
+  ],
+  "phrases": [
+    {
+      "id": "line-01",
+      "title": "Natural Article Intro",
+      "text": "Welcome to Audibly! Highlight any paragraph on the web, right-click, and let your browser read it aloud naturally."
+    },
+    {
+      "id": "line-02",
+      "title": "Numbers, Dates & Currency",
+      "text": "On December 5th, 2026, revenue rose 14.8% to $2,450,000—beating Q3 estimates by nearly three-quarters of a million."
+    },
+    {
+      "id": "line-03",
+      "title": "Tech Acronyms & URLs",
+      "text": "The HTTPS API returns Base64 MP3 audio over JSON, keeping latency below 250 milliseconds across Chrome tabs."
+    },
+    {
+      "id": "line-04",
+      "title": "Tricky English Pronunciations",
+      "text": "Although the thorough colonel read the draught through twice, he still wondered how to pronounce Worcestershire sauce."
+    },
+    {
+      "id": "line-05",
+      "title": "Expressive Question & Rhythm",
+      "text": "Wait—have you ever noticed how much easier it is to proofread an email when you actually hear it spoken back to you?"
+    },
+    {
+      "id": "line-06",
+      "title": "Science & Vocabulary",
+      "text": "Bioluminescent phytoplankton illuminate coastal tides through an enzymatic reaction involving luciferin and oxygen."
+    },
+    {
+      "id": "line-07",
+      "title": "Conversational Dialogue",
+      "text": "\"Grab your headphones,\" she laughed. \"We have a twenty-minute walk, and this long-form essay is finally getting good.\""
+    },
+    {
+      "id": "line-08",
+      "title": "Geography & Proper Nouns",
+      "text": "From Reykjavik to Kyoto and Buenos Aires, travelers rely on clear audio guides to explore unfamiliar neighborhoods."
+    },
+    {
+      "id": "line-09",
+      "title": "Fast-Paced News Summary",
+      "text": "Breaking update: researchers unveiled a lightweight battery capable of charging from zero to eighty percent in under six minutes."
+    },
+    {
+      "id": "line-10",
+      "title": "Calm Storytelling",
+      "text": "Rain tapped softly against the windowpane as the kettle began to hum, turning a quiet afternoon into the perfect time to listen."
+    }
+  ]
+}

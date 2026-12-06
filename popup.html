@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Audibly</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div class="popup">
+    <header class="top-bar">
+      <div class="brand">
+        <img src="assets/brand/audibly.svg" alt="Audibly" class="logo">
+        <span class="title">Audibly</span>
+      </div>
+      <div class="top-actions">
+        <button id="openSettingsBtn" class="setup-pill-btn" title="Settings &amp; Optional Features" aria-label="Open Settings">
+          <img src="assets/controls/settings.svg" alt="" class="ctrl-icon">
+          <span>Settings</span>
+        </button>
+        <button id="openSetupLink" class="setup-pill-btn subtle" title="Setup Guide &amp; API Key" aria-label="Open Setup Guide">
+          <img src="assets/controls/key.svg" alt="" class="ctrl-icon">
+          <span>Setup</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Shown when API key is not configured -->
+    <section id="unconfiguredView" class="card center hidden">
+      <img src="assets/controls/key-orb.svg" alt="" class="empty-orb">
+      <p class="prompt">Connect your Google Cloud Text-to-Speech API key to start reading pages aloud using Google's free monthly tier.</p>
+      <button id="startSetupBtn" class="btn primary full">Open Guided Setup</button>
+    </section>
+
+    <!-- Shown when API key is configured -->
+    <main id="configuredView" class="hidden">
+      <section class="card playback-card">
+        <div class="status-row">
+          <span id="statusBadge" class="badge idle">Ready to read</span>
+          <span id="chunkInfo" class="muted small"></span>
+        </div>
+
+        <div class="voice-hero">
+          <img id="popupVoiceOrb" src="assets/voices/en-US-Standard-C.svg" alt="Selected voice orb" class="hero-orb">
+          <div class="voice-hero-meta">
+            <span class="micro-label">SELECTED VOICE</span>
+            <select id="voiceSelect" class="hero-select" aria-label="Selected voice"></select>
+          </div>
+        </div>
+
+        <p id="previewText" class="preview-box">Highlight text on any page, right-click, and choose <strong>Send to Audibly</strong>.</p>
+        <p id="errorText" class="error hidden"></p>
+
+        <div class="controls">
+          <button id="pauseResumeBtn" class="btn pill-violet" disabled>
+            <img src="assets/controls/pause-white.svg" alt="" class="btn-glyph">
+            <span>Pause</span>
+          </button>
+          <button id="stopBtn" class="btn pill-stop" disabled>
+            <img src="assets/controls/stop-orb.svg" alt="" class="btn-glyph">
+            <span>Stop</span>
+          </button>
+        </div>
+
+        <div class="quick-read">
+          <button id="readSelectionBtn" class="btn soft-blue small-btn">
+            <img src="assets/controls/voice.svg" alt="" class="btn-glyph">
+            <span>Read selection</span>
+          </button>
+          <button id="readPageBtn" class="btn soft-green small-btn">
+            <img src="assets/controls/page.svg" alt="" class="btn-glyph">
+            <span>Read page</span>
+          </button>
+        </div>
+
+        <button id="polishReadBtn" class="btn soft-purple full polish-read-btn" title="Use Gemini in Chrome to rewrite selected text with natural spoken tone and fully spelled-out numbers &amp; abbreviations before reading aloud">
+          <img src="assets/controls/spark-orb.svg" alt="" class="btn-glyph">
+          <span>Polish with Gemini &amp; Read Selection</span>
+        </button>
+      </section>
+
+      <section class="card settings-card">
+        <label class="field">
+          <div class="label-row">
+            <span class="label">Reading speed</span>
+            <span id="speedValue" class="speed-readout">1.00×</span>
+          </div>
+          <input id="speedSlider" type="range" min="0.75" max="2.0" step="0.05" value="1.0">
+          <div class="range-bounds">
+            <span>0.75×</span>
+            <span>2.00×</span>
+          </div>
+        </label>
+
+        <label class="guard-row" title="When ON, right-clicking 'Send to Audibly' immediately sends text to Google TTS. When OFF, it opens the overlay first so you can review token cost and click ▶ to send.">
+          <input id="autoSendToggle" type="checkbox" checked>
+          <span>Auto-send on "Send to Audibly"</span>
+        </label>
+      </section>
+
+      <section class="card usage-card">
+        <div class="label-row">
+          <span class="label-with-icon">
+            <img src="assets/controls/shield.svg" alt="" class="ctrl-icon">
+            <span>Free-tier protection</span>
+          </span>
+          <span id="usageMonth" class="muted small"></span>
+        </div>
+
+        <label class="guard-row top-tight" title="Automatically stops requests at 95% of Google's free monthly tier so you never incur paid charges.">
+          <input id="freeTierGuardToggle" type="checkbox" checked>
+          <span>Guard against estimated paid usage</span>
+        </label>
+
+        <div class="meter-group">
+          <div class="meter-label">
+            <span>Standard (4M/mo)</span>
+            <span id="stdUsageText" class="muted">0 / 4.0M</span>
+          </div>
+          <div class="bar"><div id="stdUsageBar" class="fill std"></div></div>
+        </div>
+
+        <div class="meter-group">
+          <div class="meter-label">
+            <span>Neural2 / WaveNet / Chirp3</span>
+            <span id="neuralUsageText" class="muted">0 / 1.0M</span>
+          </div>
+          <div class="bar"><div id="neuralUsageBar" class="fill neural"></div></div>
+        </div>
+      </section>
+
+      <footer class="popup-footer">
+        <a class="coffee-link" href="https://buymeacoffee.com/travissavard" target="_blank" rel="noopener">☕ Buy me a coffee</a>
+        <div class="tagline">AUDIBLY · LISTEN DIFFERENTLY</div>
+      </footer>
+    </main>
+
+    <!-- Settings & Optional Features Drawer -->
+    <section id="settingsPanel" class="settings-panel hidden" aria-label="Settings and optional features">
+      <div class="settings-head">
+        <div class="label-with-icon">
+          <img src="assets/controls/settings.svg" alt="" class="ctrl-icon">
+          <span>Settings &amp; Optional Features</span>
+        </div>
+        <button id="closeSettingsBtn" type="button" class="close-pill-btn" aria-label="Close Settings">Done</button>
+      </div>
+
+      <div class="card">
+        <div class="setting-row">
+          <div>
+            <div class="setting-title">Dark appearance</div>
+            <div class="setting-desc">Switch Audibly between studio light and dark themes.</div>
+          </div>
+          <input id="darkThemeToggle" type="checkbox" class="toggle-check">
+        </div>
+
+        <label class="field pitch-field">
+          <div class="label-row">
+            <span class="setting-title">Voice pitch</span>
+            <span id="pitchValue" class="speed-readout">0.0 st</span>
+          </div>
+          <input id="pitchSlider" type="range" min="-6" max="6" step="0.5" value="0">
+          <div class="range-bounds">
+            <span>-6 st (Deeper)</span>
+            <span>0</span>
+            <span>+6 st (Higher)</span>
+          </div>
+        </label>
+      </div>
+
+      <div class="card">
+        <div class="setting-row">
+          <div>
+            <div class="setting-title">Auto-polish with Gemini</div>
+            <div class="setting-desc">Automatically spell out numbers, dates &amp; abbreviations before reading.</div>
+          </div>
+          <input id="autoPolishToggle" type="checkbox" class="toggle-check">
+        </div>
+
+        <div class="setting-row">
+          <div>
+            <div class="setting-title">Floating webpage mini-player</div>
+            <div class="setting-desc">Show the Spotify-style overlay on webpages while reading.</div>
+          </div>
+          <input id="showOverlayToggle" type="checkbox" class="toggle-check" checked>
+        </div>
+
+        <div class="setting-row">
+          <div>
+            <div class="setting-title">Auto-lighten while browsing</div>
+            <div class="setting-desc">Soften the floating mini-player when you scroll or click the page.</div>
+          </div>
+          <input id="dimOverlayToggle" type="checkbox" class="toggle-check" checked>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="setting-row no-border">
+          <div>
+            <div class="setting-title">Local usage estimate</div>
+            <div class="setting-desc">Reset Audibly's local monthly character counter to zero.</div>
+          </div>
+          <button id="resetUsageBtn" type="button" class="btn pill-stop small-btn">Reset</button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script src="voices.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>
