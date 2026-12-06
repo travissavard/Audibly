@@ -153,7 +153,7 @@ function renderPlaybackState(state) {
   if (state.preview && currentStatus !== "idle") {
     previewText.textContent = `“${state.preview}”`;
   } else {
-    previewText.innerHTML = "Highlight text on any page, right-click, and choose <strong>Send to Audibly</strong>.";
+    previewText.innerHTML = "Highlight text on any page, right-click, and choose <strong>Read selection</strong> or <strong>Revise and read selection</strong>.";
   }
 
   if (state.error && currentStatus === "error") {

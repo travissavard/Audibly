@@ -81,13 +81,23 @@ let playback = {
 function setupContextMenus() {
   chrome.contextMenus.removeAll(() => {
     chrome.contextMenus.create({
-      id: "audibly-read-selection",
-      title: "Send to Audibly",
+      id: "audibly-revise-read-selection",
+      title: "Revise and read selection",
       contexts: ["selection"]
     });
     chrome.contextMenus.create({
+      id: "audibly-read-selection",
+      title: "Read selection",
+      contexts: ["selection"]
+    });
+    chrome.contextMenus.create({
+      id: "audibly-revise-read-page",
+      title: "Revise and read page",
+      contexts: ["page"]
+    });
+    chrome.contextMenus.create({
       id: "audibly-read-page",
-      title: "Send page to Audibly",
+      title: "Read page",
       contexts: ["page"]
     });
     chrome.contextMenus.create({
@@ -652,6 +662,36 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
 
   const settings = await getSettings();
 
+  if (info.menuItemId === "audibly-revise-read-selection") {
+    let text = (info.selectionText || "").trim();
+    if (!text && tab?.id) {
+      try {
+        text = await extractTextFromTab(tab.id, true);
+      } catch {
+        // Ignore pages where scripting is disallowed (e.g. chrome://)
+      }
+    }
+    if (!text) return;
+    playback.status = "loading";
+    playback.preview = "Revising selection with Gemini…";
+    playback.error = "";
+    playback.activeTabId = tab?.id || null;
+    updateUIState();
+    const polished = await polishTextForSpeech(text);
+    if (!polished.ok) {
+      playback.status = "error";
+      playback.error = polished.error || "Could not revise selected text.";
+      updateUIState();
+      return;
+    }
+    if (settings.autoSendContextMenu === false && tab?.id) {
+      await stageTextInOverlay(polished.text, tab.id);
+    } else {
+      await startReading(polished.text, null, tab?.id || null, true);
+    }
+    return;
+  }
+
   if (info.menuItemId === "audibly-read-selection") {
     let text = (info.selectionText || "").trim();
     if (!text && tab?.id) {
@@ -665,6 +705,36 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
       await stageTextInOverlay(text, tab.id);
     } else {
       await startReading(text, null, tab?.id || null);
+    }
+    return;
+  }
+
+  if (info.menuItemId === "audibly-revise-read-page") {
+    if (!tab?.id) return;
+    try {
+      const text = await extractTextFromTab(tab.id, false);
+      if (!text) return;
+      playback.status = "loading";
+      playback.preview = "Revising page with Gemini…";
+      playback.error = "";
+      playback.activeTabId = tab.id;
+      updateUIState();
+      const polished = await polishTextForSpeech(text);
+      if (!polished.ok) {
+        playback.status = "error";
+        playback.error = polished.error || "Could not revise page text.";
+        updateUIState();
+        return;
+      }
+      if (settings.autoSendContextMenu === false) {
+        await stageTextInOverlay(polished.text, tab.id);
+      } else {
+        await startReading(polished.text, null, tab.id, true);
+      }
+    } catch {
+      playback.status = "error";
+      playback.error = "Cannot read text from this protected browser page.";
+      updateUIState();
     }
     return;
   }
