@@ -542,6 +542,69 @@ input[type="range"] {
   accent-color: var(--primary);
 }
 
+.auto-polish-row {
+  position: relative;
+  justify-content: space-between;
+  cursor: default;
+}
+
+.auto-polish-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.info-chip-btn {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: var(--canvas);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.info-chip-btn:hover {
+  background: var(--soft);
+  color: var(--primary);
+  border-color: var(--primary);
+}
+
+.hover-tip {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 6px);
+  z-index: 25;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: #1f1a33;
+  color: #f4f1fb;
+  border: 1px solid rgba(167, 139, 250, 0.35);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.32);
+  font-size: 11px;
+  line-height: 1.4;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(4px);
+  transition: opacity 0.16s ease, transform 0.16s ease;
+}
+
+.auto-polish-row:hover .hover-tip,
+.auto-polish-row:focus-within .hover-tip {
+  opacity: 1;
+  transform: translateY(0);
+}
+
 .muted {
   color: var(--muted);
 }

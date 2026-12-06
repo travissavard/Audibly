@@ -60,6 +60,11 @@ const troubleshootConfirmModal = document.getElementById("troubleshootConfirmMod
 const cancelTroubleshootConfirmBtn = document.getElementById("cancelTroubleshootConfirmBtn");
 const runTroubleshootConfirmBtn = document.getElementById("runTroubleshootConfirmBtn");
 const autoSendToggle = document.getElementById("autoSendToggle");
+const mainAutoPolishToggle = document.getElementById("mainAutoPolishToggle");
+const autoPolishInfoBtn = document.getElementById("autoPolishInfoBtn");
+const autoPolishInfoModal = document.getElementById("autoPolishInfoModal");
+const cancelAutoPolishModalBtn = document.getElementById("cancelAutoPolishModalBtn");
+const confirmAutoPolishModalBtn = document.getElementById("confirmAutoPolishModalBtn");
 
 let currentStatus = "idle";
 let currentIsSample = false;
@@ -122,8 +127,72 @@ pitchSlider.addEventListener("change", async () => {
 });
 
 autoPolishToggle.addEventListener("change", async () => {
+  if (mainAutoPolishToggle) mainAutoPolishToggle.checked = autoPolishToggle.checked;
+  nudgeHeroOrb(0.5);
   await chrome.storage.local.set({ autoPolishBeforeRead: autoPolishToggle.checked });
 });
+
+function openAutoPolishModal(forEnabling = false) {
+  if (!autoPolishInfoModal) return;
+  if (cancelAutoPolishModalBtn) {
+    cancelAutoPolishModalBtn.textContent = forEnabling ? "Keep Off" : "Close";
+  }
+  if (confirmAutoPolishModalBtn) {
+    confirmAutoPolishModalBtn.textContent = forEnabling
+      ? "Enable Auto Polish"
+      : (mainAutoPolishToggle?.checked ? "Got it" : "Enable Auto Polish");
+  }
+  autoPolishInfoModal.dataset.mode = forEnabling ? "enable" : "info";
+  autoPolishInfoModal.classList.remove("hidden");
+}
+
+if (mainAutoPolishToggle) {
+  mainAutoPolishToggle.addEventListener("change", async () => {
+    nudgeHeroOrb(0.55);
+    if (mainAutoPolishToggle.checked) {
+      // Revert until user confirms in the explanation popup
+      mainAutoPolishToggle.checked = false;
+      openAutoPolishModal(true);
+    } else {
+      autoPolishToggle.checked = false;
+      await chrome.storage.local.set({ autoPolishBeforeRead: false });
+    }
+  });
+}
+
+if (autoPolishInfoBtn) {
+  autoPolishInfoBtn.addEventListener("click", () => {
+    nudgeHeroOrb(0.45);
+    openAutoPolishModal(false);
+  });
+}
+
+if (cancelAutoPolishModalBtn && autoPolishInfoModal) {
+  cancelAutoPolishModalBtn.addEventListener("click", () => {
+    autoPolishInfoModal.classList.add("hidden");
+  });
+}
+
+if (autoPolishInfoModal) {
+  autoPolishInfoModal.addEventListener("click", (e) => {
+    if (e.target === autoPolishInfoModal) {
+      autoPolishInfoModal.classList.add("hidden");
+    }
+  });
+}
+
+if (confirmAutoPolishModalBtn && autoPolishInfoModal) {
+  confirmAutoPolishModalBtn.addEventListener("click", async () => {
+    autoPolishInfoModal.classList.add("hidden");
+    const shouldEnable = autoPolishInfoModal.dataset.mode === "enable" || !mainAutoPolishToggle?.checked;
+    if (shouldEnable) {
+      if (mainAutoPolishToggle) mainAutoPolishToggle.checked = true;
+      autoPolishToggle.checked = true;
+      nudgeHeroOrb(0.65);
+      await chrome.storage.local.set({ autoPolishBeforeRead: true });
+    }
+  });
+}
 
 showOverlayToggle.addEventListener("change", async () => {
   await chrome.storage.local.set({ showOverlay: showOverlayToggle.checked });
@@ -1433,6 +1502,7 @@ async function init() {
   pitchSlider.value = String(pitch);
   pitchValue.textContent = `${pitch > 0 ? "+" : ""}${pitch.toFixed(1)} st`;
   autoPolishToggle.checked = Boolean(data.autoPolishBeforeRead);
+  if (mainAutoPolishToggle) mainAutoPolishToggle.checked = Boolean(data.autoPolishBeforeRead);
   showOverlayToggle.checked = data.showOverlay !== false;
   dimOverlayToggle.checked = data.dimOverlayOnBrowse !== false;
 

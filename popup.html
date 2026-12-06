@@ -107,10 +107,21 @@
           </div>
         </label>
 
-        <label class="guard-row" title="When ON, right-clicking 'Send to Audibly' immediately sends text to Google TTS. When OFF, it opens the overlay first so you can review token cost and click ▶ to send.">
+        <label class="guard-row" title="When ON, right-clicking 'Read selection' immediately sends text to Google TTS. When OFF, it opens the overlay first so you can review token cost and click ▶ to send.">
           <input id="autoSendToggle" type="checkbox" checked>
           <span>Auto-send on "Send to Audibly"</span>
         </label>
+
+        <div class="guard-row auto-polish-row">
+          <label class="auto-polish-label">
+            <input id="mainAutoPolishToggle" type="checkbox">
+            <span>Auto Polish</span>
+          </label>
+          <button id="autoPolishInfoBtn" type="button" class="info-chip-btn" aria-label="Learn about Auto Polish">?</button>
+          <div class="hover-tip" role="tooltip">
+            Uses on-device Gemini in Chrome to rewrite numbers, dates &amp; abbreviations into natural spoken phrasing before reading aloud.
+          </div>
+        </div>
       </section>
 
       <section class="card usage-card" id="usageCard">
@@ -276,6 +287,19 @@
         </div>
       </div>
     </section>
+    <!-- Auto Polish Explanation Modal -->
+    <div id="autoPolishInfoModal" class="confirm-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="autoPolishModalTitle">
+      <div class="confirm-dialog">
+        <div class="confirm-eyebrow">✦ On-Device Gemini in Chrome</div>
+        <h3 id="autoPolishModalTitle" class="confirm-title">What is Auto Polish?</h3>
+        <p class="confirm-body">When <strong>Auto Polish</strong> is turned on, Audibly automatically runs your selected text through on-device Gemini in Chrome (with a fast rule-based fallback) before reading it aloud—spelling out numbers, dates, currency, and abbreviations for smoother, more natural speech. Everything runs locally in your browser before the final text is sent to Google Cloud TTS.</p>
+        <div class="confirm-actions">
+          <button id="cancelAutoPolishModalBtn" type="button" class="btn soft-neutral small-btn">Keep Off</button>
+          <button id="confirmAutoPolishModalBtn" type="button" class="btn pill-violet small-btn">Enable Auto Polish</button>
+        </div>
+      </div>
+    </div>
+
     <!-- Gemini Troubleshooting Confirmation Modal -->
     <div id="troubleshootConfirmModal" class="confirm-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="troubleshootConfirmTitle">
       <div class="confirm-dialog">
