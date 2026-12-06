@@ -485,7 +485,7 @@ async function startReading(text, voiceOverride = null, tabId = null, skipAutoPo
   }
 
   let effectiveText = text || "";
-  if (settings.autoPolishBeforeRead && !skipAutoPolish && !voiceOverride) {
+  if (settings.autoPolishBeforeRead && !skipAutoPolish && !voiceOverride && !isSample) {
     const polished = await polishTextForSpeech(effectiveText);
     if (polished?.ok && polished.text) {
       effectiveText = polished.text;

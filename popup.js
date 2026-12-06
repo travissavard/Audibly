@@ -614,19 +614,32 @@ if (voiceOrbPlayBtn) {
   });
 }
 
+// --- Hosted Pre-Generated Demo MP3s (10 phrases per voice, zero Gemini / zero TTS cost) ---
+// Set this to your public bucket/CDN URL once generated via scripts/generate-demos.mjs
+const DEMO_AUDIO_BASE_URL = "";
+
 const ORB_DEMO_PHRASES = [
-  "Welcome to Audibly! Highlight any paragraph on the web, right-click, and let your browser read it aloud naturally.",
-  "On December 5th, 2026, revenue rose 14.8% to $2,450,000—beating Q3 estimates by nearly three-quarters of a million.",
-  "The HTTPS API returns Base64 MP3 audio over JSON, keeping latency below 250 milliseconds across Chrome tabs.",
-  "Although the thorough colonel read the draught through twice, he still wondered how to pronounce Worcestershire sauce.",
-  "Wait—have you ever noticed how much easier it is to proofread an email when you actually hear it spoken back to you?",
-  "Bioluminescent phytoplankton illuminate coastal tides through an enzymatic reaction involving luciferin and oxygen.",
-  "\"Grab your headphones,\" she laughed. \"We have a twenty-minute walk, and this long-form essay is finally getting good.\"",
-  "From Reykjavik to Kyoto and Buenos Aires, travelers rely on clear audio guides to explore unfamiliar neighborhoods.",
-  "Breaking update: researchers unveiled a lightweight battery capable of charging from zero to eighty percent in under six minutes.",
-  "Rain tapped softly against the windowpane as the kettle began to hum, turning a quiet afternoon into the perfect time to listen."
+  { id: "line-01", text: "Welcome to Audibly! Highlight any paragraph on the web, right-click, and let your browser read it aloud naturally." },
+  { id: "line-02", text: "On December 5th, 2026, revenue rose 14.8% to $2,450,000—beating Q3 estimates by nearly three-quarters of a million." },
+  { id: "line-03", text: "The HTTPS API returns Base64 MP3 audio over JSON, keeping latency below 250 milliseconds across Chrome tabs." },
+  { id: "line-04", text: "Although the thorough colonel read the draught through twice, he still wondered how to pronounce Worcestershire sauce." },
+  { id: "line-05", text: "Wait—have you ever noticed how much easier it is to proofread an email when you actually hear it spoken back to you?" },
+  { id: "line-06", text: "Bioluminescent phytoplankton illuminate coastal tides through an enzymatic reaction involving luciferin and oxygen." },
+  { id: "line-07", text: "\"Grab your headphones,\" she laughed. \"We have a twenty-minute walk, and this long-form essay is finally getting good.\"" },
+  { id: "line-08", text: "From Reykjavik to Kyoto and Buenos Aires, travelers rely on clear audio guides to explore unfamiliar neighborhoods." },
+  { id: "line-09", text: "Breaking update: researchers unveiled a lightweight battery capable of charging from zero to eighty percent in under six minutes." },
+  { id: "line-10", text: "Rain tapped softly against the windowpane as the kettle began to hum, turning a quiet afternoon into the perfect time to listen." }
 ];
 let lastOrbPhraseIndex = -1;
+let activeHostedSampleAudio = null;
+
+function stopHostedSampleAudio() {
+  if (activeHostedSampleAudio) {
+    activeHostedSampleAudio.pause();
+    activeHostedSampleAudio.src = "";
+    activeHostedSampleAudio = null;
+  }
+}
 
 function pickRandomOrbDemoPhrase() {
   let idx = Math.floor(Math.random() * ORB_DEMO_PHRASES.length);
@@ -637,20 +650,63 @@ function pickRandomOrbDemoPhrase() {
   return ORB_DEMO_PHRASES[idx];
 }
 
+async function tryPlayHostedSampleMp3(voiceName, phrase) {
+  if (!DEMO_AUDIO_BASE_URL) return false;
+  const base = DEMO_AUDIO_BASE_URL.replace(/\/+$/, "");
+  const url = `${base}/${encodeURIComponent(voiceName)}/${encodeURIComponent(phrase.id)}.mp3`;
+  try {
+    const res = await fetch(url);
+    if (!res.ok) return false;
+    const blob = await res.blob();
+    const blobUrl = URL.createObjectURL(blob);
+    stopHostedSampleAudio();
+    const audio = new Audio(blobUrl);
+    activeHostedSampleAudio = audio;
+    audio.addEventListener("timeupdate", () => {
+      if (audio.duration > 0) {
+        renderPlaybackState({
+          status: audio.paused ? "paused" : "playing",
+          isSample: true,
+          progress: audio.currentTime / audio.duration,
+          totalChunks: 1,
+          chunkIndex: 0,
+          preview: phrase.text
+        });
+      }
+    });
+    audio.addEventListener("ended", () => {
+      URL.revokeObjectURL(blobUrl);
+      if (activeHostedSampleAudio === audio) activeHostedSampleAudio = null;
+      renderPlaybackState({ status: "idle", isSample: false, progress: 0, totalChunks: 0, chunkIndex: 0, preview: "" });
+    });
+    await audio.play();
+    renderPlaybackState({ status: "playing", isSample: true, progress: 0.02, totalChunks: 1, chunkIndex: 0, preview: phrase.text });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function playSelectedVoiceSample() {
   if (!voiceSelect.value) return;
   const [languageCode, voiceName] = voiceSelect.value.split("|");
-  const sampleText = pickRandomOrbDemoPhrase();
+  const phrase = pickRandomOrbDemoPhrase();
   currentIsSample = true;
   syncOrbProceduralMotion(true);
-  previewText.textContent = `“${sampleText}”`;
+  previewText.textContent = `“${phrase.text}”`;
+
+  // 1. Try pre-generated hosted MP3 first (zero Gemini, zero TTS API quota)
+  if (await tryPlayHostedSampleMp3(voiceName, phrase)) {
+    return;
+  }
+
+  // 2. Fallback: local browser preview or direct Google TTS (never uses Gemini polish)
   if (!chrome.runtime.id) {
-    // Local browser preview mode: toggle into SAMPLE playing state with full transcript
-    renderPlaybackState({ status: "playing", isSample: true, totalChunks: 1, chunkIndex: 0, preview: sampleText });
+    renderPlaybackState({ status: "playing", isSample: true, totalChunks: 1, chunkIndex: 0, preview: phrase.text });
   }
   const res = await chrome.runtime.sendMessage({
     type: "SPEAK_TEXT",
-    text: sampleText,
+    text: phrase.text,
     isSample: true,
     voiceOverride: { languageCode, voiceName }
   });
@@ -663,6 +719,31 @@ async function playSelectedVoiceSample() {
 if (voiceOrbPlayBtn) {
   voiceOrbPlayBtn.addEventListener("click", async () => {
     syncOrbProceduralMotion(true);
+    if (activeHostedSampleAudio) {
+      if (!activeHostedSampleAudio.paused) {
+        orbMotion.tapHoldUntil = 0;
+        activeHostedSampleAudio.pause();
+        renderPlaybackState({
+          status: "paused",
+          isSample: true,
+          progress: activeHostedSampleAudio.duration ? activeHostedSampleAudio.currentTime / activeHostedSampleAudio.duration : 0,
+          totalChunks: 1,
+          chunkIndex: 0,
+          preview: previewText.textContent.replace(/^“|”$/g, "")
+        });
+      } else {
+        await activeHostedSampleAudio.play();
+        renderPlaybackState({
+          status: "playing",
+          isSample: true,
+          progress: activeHostedSampleAudio.duration ? activeHostedSampleAudio.currentTime / activeHostedSampleAudio.duration : 0,
+          totalChunks: 1,
+          chunkIndex: 0,
+          preview: previewText.textContent.replace(/^“|”$/g, "")
+        });
+      }
+      return;
+    }
     if (currentStatus === "playing") {
       orbMotion.tapHoldUntil = 0;
       await chrome.runtime.sendMessage({ type: "PAUSE" });
@@ -688,6 +769,30 @@ if (voiceOrbPlayBtn) {
 }
 
 pauseResumeBtn.addEventListener("click", async () => {
+  if (activeHostedSampleAudio) {
+    if (!activeHostedSampleAudio.paused) {
+      activeHostedSampleAudio.pause();
+      renderPlaybackState({
+        status: "paused",
+        isSample: true,
+        progress: activeHostedSampleAudio.duration ? activeHostedSampleAudio.currentTime / activeHostedSampleAudio.duration : 0,
+        totalChunks: 1,
+        chunkIndex: 0,
+        preview: previewText.textContent.replace(/^“|”$/g, "")
+      });
+    } else {
+      await activeHostedSampleAudio.play();
+      renderPlaybackState({
+        status: "playing",
+        isSample: true,
+        progress: activeHostedSampleAudio.duration ? activeHostedSampleAudio.currentTime / activeHostedSampleAudio.duration : 0,
+        totalChunks: 1,
+        chunkIndex: 0,
+        preview: previewText.textContent.replace(/^“|”$/g, "")
+      });
+    }
+    return;
+  }
   if (currentStatus === "playing") {
     await chrome.runtime.sendMessage({ type: "PAUSE" });
   } else if (currentStatus === "paused") {
@@ -696,7 +801,11 @@ pauseResumeBtn.addEventListener("click", async () => {
 });
 
 stopBtn.addEventListener("click", async () => {
+  stopHostedSampleAudio();
   await chrome.runtime.sendMessage({ type: "STOP" });
+  if (!chrome.runtime.id) {
+    renderPlaybackState({ status: "idle", isSample: false, progress: 0, totalChunks: 0, chunkIndex: 0, preview: "" });
+  }
 });
 
 readSelectionBtn.addEventListener("click", async () => {
