@@ -193,6 +193,90 @@ function renderPlaybackState(state) {
       voiceOrbPlayBtn.title = "Tap to play voice preview";
       voiceOrbPlayBtn.setAttribute("aria-label", "Play voice preview");
     }
+    syncOrbProceduralMotion();
+  }
+}
+
+// --- Procedural Rotating & Breathing Bubble Motion ---
+const orbMotion = {
+  rafId: null,
+  lastTs: 0,
+  angle: 0,
+  phase: 0,
+  energy: 0,
+  tapImpulse: 0,
+  tapHoldUntil: 0,
+  seed: Math.random() * Math.PI * 2
+};
+
+function triggerOrbTapRipple() {
+  if (!voiceOrbPlayBtn) return;
+  voiceOrbPlayBtn.classList.remove("orb-ripple");
+  void voiceOrbPlayBtn.offsetWidth;
+  voiceOrbPlayBtn.classList.add("orb-ripple");
+}
+
+function tickOrbProceduralMotion(ts) {
+  if (!popupVoiceOrb || !voiceOrbPlayBtn) {
+    orbMotion.rafId = null;
+    return;
+  }
+
+  const dt = orbMotion.lastTs ? Math.min(0.05, (ts - orbMotion.lastTs) / 1000) : 0.016;
+  orbMotion.lastTs = ts;
+
+  const isActive = currentStatus === "playing" || currentStatus === "loading" || ts < orbMotion.tapHoldUntil;
+  const targetEnergy = currentStatus === "playing" ? 1 : (currentStatus === "loading" ? 0.85 : (ts < orbMotion.tapHoldUntil ? 0.9 : 0));
+
+  orbMotion.energy += (targetEnergy - orbMotion.energy) * Math.min(1, dt * 6.5);
+  orbMotion.tapImpulse *= Math.exp(-dt * 5.2);
+
+  // Smooth procedural circular rotation + multi-harmonic in/out breathing
+  const spinSpeed = currentStatus === "loading" ? 78 : 42;
+  orbMotion.angle = (orbMotion.angle + dt * spinSpeed * (orbMotion.energy + orbMotion.tapImpulse * 1.4)) % 360;
+  orbMotion.phase += dt * (currentStatus === "loading" ? 4.4 : 2.7);
+
+  const breathPrimary = Math.sin(orbMotion.phase + orbMotion.seed);
+  const breathSecondary = Math.sin(orbMotion.phase * 1.63 + 1.15);
+  const radialBreath = (breathPrimary * 0.085 + breathSecondary * 0.03) * orbMotion.energy;
+  const wobble = Math.cos(orbMotion.phase * 1.31) * 0.035 * orbMotion.energy;
+  const tapBounce = Math.sin(orbMotion.tapImpulse * Math.PI) * 0.14;
+
+  const sx = 1 + radialBreath + wobble + tapBounce;
+  const sy = 1 + radialBreath - wobble + tapBounce;
+  const orbitX = Math.cos(orbMotion.phase * 0.9) * 1.4 * orbMotion.energy;
+  const orbitY = Math.sin(orbMotion.phase * 0.9) * 1.4 * orbMotion.energy;
+
+  popupVoiceOrb.style.transform = `translate(${orbitX.toFixed(2)}px, ${orbitY.toFixed(2)}px) rotate(${orbMotion.angle.toFixed(2)}deg) scale(${sx.toFixed(4)}, ${sy.toFixed(4)})`;
+
+  const glowSpread = (2 + (breathPrimary * 0.5 + 0.5) * 7) * orbMotion.energy;
+  const glowAlpha = (0.18 + (breathPrimary * 0.5 + 0.5) * 0.24) * orbMotion.energy;
+  voiceOrbPlayBtn.style.boxShadow = orbMotion.energy > 0.02
+    ? `0 0 ${glowSpread.toFixed(1)}px ${Math.max(1, glowSpread * 0.45).toFixed(1)}px rgba(139, 102, 232, ${glowAlpha.toFixed(3)})`
+    : "";
+
+  if (!isActive && orbMotion.energy < 0.01 && orbMotion.tapImpulse < 0.01) {
+    popupVoiceOrb.style.transform = "";
+    voiceOrbPlayBtn.style.boxShadow = "";
+    orbMotion.rafId = null;
+    orbMotion.lastTs = 0;
+    return;
+  }
+
+  orbMotion.rafId = window.requestAnimationFrame(tickOrbProceduralMotion);
+}
+
+function syncOrbProceduralMotion(withTapImpulse = false) {
+  if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  if (withTapImpulse) {
+    orbMotion.tapImpulse = 1;
+    orbMotion.tapHoldUntil = performance.now() + 2600;
+    triggerOrbTapRipple();
+  }
+  const shouldRun = withTapImpulse || currentStatus === "playing" || currentStatus === "loading" || orbMotion.energy > 0.01;
+  if (shouldRun && !orbMotion.rafId) {
+    orbMotion.lastTs = 0;
+    orbMotion.rafId = window.requestAnimationFrame(tickOrbProceduralMotion);
   }
 }
 
@@ -221,7 +305,9 @@ function pickRandomOrbDemoPhrase() {
 
 if (voiceOrbPlayBtn) {
   voiceOrbPlayBtn.addEventListener("click", async () => {
+    syncOrbProceduralMotion(true);
     if (currentStatus === "playing") {
+      orbMotion.tapHoldUntil = 0;
       await chrome.runtime.sendMessage({ type: "PAUSE" });
       return;
     }
@@ -230,6 +316,7 @@ if (voiceOrbPlayBtn) {
       return;
     }
     if (currentStatus === "loading") {
+      orbMotion.tapHoldUntil = 0;
       await chrome.runtime.sendMessage({ type: "STOP" });
       return;
     }
@@ -242,6 +329,7 @@ if (voiceOrbPlayBtn) {
       voiceOverride: { languageCode, voiceName }
     });
     if (!res?.ok && res?.error) {
+      orbMotion.tapHoldUntil = 0;
       renderPlaybackState({ status: "error", error: res.error, totalChunks: 0, chunkIndex: 0, preview: "" });
     }
   });
