@@ -54,7 +54,12 @@
           </button>
           <div class="voice-hero-meta">
             <span class="micro-label">SELECTED VOICE</span>
-            <select id="voiceSelect" class="hero-select" aria-label="Selected voice"></select>
+            <button id="voicePickerTrigger" type="button" class="hero-select-btn" aria-haspopup="dialog" aria-expanded="false">
+              <span id="selectedVoiceLabel" class="hero-select-label">en-US-Standard-C (Female)</span>
+              <svg class="hero-select-chevron" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M5 7.5L10 12.5L15 7.5"/>
+              </svg>
+            </button>
           </div>
         </div>
 
@@ -172,6 +177,35 @@
         <div class="tagline">AUDIBLY · LISTEN DIFFERENTLY</div>
       </footer>
     </main>
+
+    <!-- Custom Visual Voice Picker Sheet -->
+    <section id="voicePickerPanel" class="voice-picker-panel hidden" aria-label="Choose a voice">
+      <div class="settings-head">
+        <div class="label-with-icon">
+          <img src="assets/controls/voice.svg" alt="" class="ctrl-icon">
+          <span>Choose a voice</span>
+        </div>
+        <button id="closeVoicePickerBtn" type="button" class="close-pill-btn" aria-label="Close voice picker">Done</button>
+      </div>
+
+      <div class="picker-search-wrap">
+        <input id="voiceSearchInput" type="search" class="picker-search" placeholder="Search 86 voices (e.g. Neural2, GB, Female)…" autocomplete="off">
+        <div id="voiceFilterPills" class="picker-pills" role="group" aria-label="Filter voices">
+          <button type="button" class="picker-pill active" data-filter="all">All</button>
+          <button type="button" class="picker-pill" data-filter="en-US">US</button>
+          <button type="button" class="picker-pill" data-filter="en-GB">GB</button>
+          <button type="button" class="picker-pill" data-filter="en-AU">AU</button>
+          <button type="button" class="picker-pill" data-filter="en-IN">IN</button>
+          <button type="button" class="picker-pill" data-filter="standard">Standard</button>
+          <button type="button" class="picker-pill" data-filter="wavenet">WaveNet</button>
+          <button type="button" class="picker-pill" data-filter="neural2">Neural2</button>
+          <button type="button" class="picker-pill" data-filter="chirp3">Chirp 3</button>
+        </div>
+        <div class="picker-hint">Hover any orb for 2s to preview · Click a row to select</div>
+      </div>
+
+      <div id="voicePickerList" class="picker-list" role="listbox" aria-label="Available voices"></div>
+    </section>
 
     <!-- Settings & Optional Features Drawer -->
     <section id="settingsPanel" class="settings-panel hidden" aria-label="Settings and optional features">

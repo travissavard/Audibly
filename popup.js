@@ -26,7 +26,13 @@ const readSelectionBtn = document.getElementById("readSelectionBtn");
 const readPageBtn = document.getElementById("readPageBtn");
 const polishReadBtn = document.getElementById("polishReadBtn");
 
-const voiceSelect = document.getElementById("voiceSelect");
+const voicePickerTrigger = document.getElementById("voicePickerTrigger");
+const selectedVoiceLabel = document.getElementById("selectedVoiceLabel");
+const voicePickerPanel = document.getElementById("voicePickerPanel");
+const closeVoicePickerBtn = document.getElementById("closeVoicePickerBtn");
+const voiceSearchInput = document.getElementById("voiceSearchInput");
+const voiceFilterPills = document.getElementById("voiceFilterPills");
+const voicePickerList = document.getElementById("voicePickerList");
 const popupVoiceOrb = document.getElementById("popupVoiceOrb");
 const voiceOrbPlayBtn = document.getElementById("voiceOrbPlayBtn");
 const voiceOrbCanvas = document.getElementById("voiceOrbCanvas");
@@ -57,6 +63,12 @@ const autoSendToggle = document.getElementById("autoSendToggle");
 
 let currentStatus = "idle";
 let currentIsSample = false;
+let currentIsHoverAutoplay = false;
+let activeHoverVoiceKey = null;
+let allPopupVoices = [];
+let selectedVoiceVal = "en-US|en-US-Standard-C";
+let selectedVoiceGender = "FEMALE";
+let activePickerFilter = "all";
 let hasConfiguredKey = false;
 let badgeProgressValue = 0;
 let badgeProgressHasRealData = false;
@@ -75,6 +87,9 @@ openSetupLink.addEventListener("click", openSetupPage);
 startSetupBtn.addEventListener("click", openSetupPage);
 
 openSettingsBtn.addEventListener("click", () => {
+  nudgeHeroOrb(0.55);
+  if (voicePickerPanel) voicePickerPanel.classList.add("hidden");
+  if (voicePickerTrigger) voicePickerTrigger.setAttribute("aria-expanded", "false");
   const isOpen = !settingsPanel.classList.contains("hidden");
   if (isOpen) {
     settingsPanel.classList.add("hidden");
@@ -394,18 +409,84 @@ function buildVoiceLobes(voiceName) {
 
 let activeOrbShape = buildVoiceLobes("en-US-Standard-C");
 
-const orbMotion = {
-  rafId: null,
-  lastTs: 0,
-  rotY: 0.45,
-  rotX: 0.35,
-  rotZ: 0.1,
-  phase: 0,
-  energy: 0,
-  hovered: false,
-  tapImpulse: 0,
-  tapHoldUntil: 0
-};
+function createOrbAnimState(shape) {
+  return {
+    rotY: shape.initRotY || 0.45,
+    rotX: shape.initRotX || 0.35,
+    rotZ: shape.initRotZ || 0.1,
+    phase: Math.random() * Math.PI * 2,
+    energy: 0.24,
+    speed: 0.24,
+    hovered: false,
+    burstUntil: 0,
+    dipUntil: 0,
+    tapImpulse: 0,
+    tapHoldUntil: 0
+  };
+}
+
+const orbMotion = createOrbAnimState(activeOrbShape);
+const orbImageCache = new Map();
+const activePickerOrbs = new Map(); // element -> { canvas, shape, state, img, voice, visible, hoverTimer }
+let sharedOrbRafId = null;
+let sharedOrbLastTs = 0;
+
+function getCachedOrbImage(voiceName, gender = "") {
+  const key = `${voiceName}|${gender}`;
+  if (orbImageCache.has(key)) return orbImageCache.get(key);
+  const img = new Image();
+  img.src = window.AudiblyVoices
+    ? window.AudiblyVoices.getVoiceOrbDataUrl(voiceName, gender)
+    : `icons/voices/${voiceName}.svg`;
+  orbImageCache.set(key, img);
+  return img;
+}
+
+function nudgeHeroOrb(strength = 0.6) {
+  orbMotion.tapImpulse = Math.max(orbMotion.tapImpulse, strength);
+  orbMotion.burstUntil = Math.max(orbMotion.burstUntil, performance.now() + 420);
+  ensureSharedOrbLoop();
+}
+
+function stepOrbPhysics(state, ts, dt, isPlayingThis, isLoadingThis) {
+  // NPC idle baseline: always gently breathing & rotating slightly
+  let targetSpeed = 0.24;
+  let targetEnergy = 0.24;
+
+  if (isPlayingThis) {
+    targetSpeed = 1.08;
+    targetEnergy = 1.0;
+  } else if (isLoadingThis) {
+    targetSpeed = 1.75;
+    targetEnergy = 0.92;
+  } else if (state.hovered) {
+    // 500ms speed-up burst right on mouseenter, then settles into lively hovered motion
+    if (ts < state.burstUntil) {
+      targetSpeed = 2.25;
+      targetEnergy = 0.96;
+    } else {
+      targetSpeed = 0.92;
+      targetEnergy = 0.72;
+    }
+  } else if (ts < state.dipUntil) {
+    // 500ms slow-down dip right after mouseleave, then glides back to NPC idle
+    targetSpeed = 0.05;
+    targetEnergy = 0.08;
+  } else if (ts < state.tapHoldUntil) {
+    targetSpeed = 1.15;
+    targetEnergy = 0.92;
+  }
+
+  state.speed += (targetSpeed - state.speed) * Math.min(1, dt * 8.5);
+  state.energy += (targetEnergy - state.energy) * Math.min(1, dt * 6.5);
+  state.tapImpulse *= Math.exp(-dt * 4.8);
+
+  const effSpeed = Math.max(0.03, state.speed + state.tapImpulse * 1.15);
+  state.rotY += dt * 1.18 * effSpeed;
+  state.rotX += dt * 0.74 * effSpeed;
+  state.rotZ += dt * 0.32 * effSpeed;
+  state.phase += dt * (1.2 + effSpeed * 1.9);
+}
 
 function rotateVec3(v, rx, ry, rz) {
   // Rotate around Y (yaw)
@@ -427,17 +508,16 @@ function rotateVec3(v, rx, ry, rz) {
   };
 }
 
-function renderOrbCanvasFrame() {
-  if (!voiceOrbCanvas || !voiceOrbCanvas.getContext) return;
+function draw3DLobedOrb(canvas, shape, state, imgEl, cssSize = 56, samples = 84) {
+  if (!canvas || !canvas.getContext) return;
   const dpr = Math.min(2, window.devicePixelRatio || 1);
-  const cssSize = 56;
   const targetPx = Math.round(cssSize * dpr);
-  if (voiceOrbCanvas.width !== targetPx || voiceOrbCanvas.height !== targetPx) {
-    voiceOrbCanvas.width = targetPx;
-    voiceOrbCanvas.height = targetPx;
+  if (canvas.width !== targetPx || canvas.height !== targetPx) {
+    canvas.width = targetPx;
+    canvas.height = targetPx;
   }
 
-  const ctx = voiceOrbCanvas.getContext("2d");
+  const ctx = canvas.getContext("2d");
   if (!ctx) return;
   ctx.save();
   ctx.scale(dpr, dpr);
@@ -445,34 +525,32 @@ function renderOrbCanvasFrame() {
 
   const cx = cssSize / 2;
   const cy = cssSize / 2;
+  const scaleFactor = cssSize / 56;
 
   // Breathing core radius + tap bounce (sized so lobes never hit the canvas edge)
-  const breath = Math.sin(orbMotion.phase) * 0.055 * orbMotion.energy;
-  const tapBounce = Math.sin(orbMotion.tapImpulse * Math.PI) * 0.085;
-  const coreR = 16.2 * (1 + breath + tapBounce);
-  const lobeBoost = 1 + 0.24 * orbMotion.energy + 0.22 * orbMotion.tapImpulse;
+  const breath = Math.sin(state.phase) * 0.055 * state.energy;
+  const tapBounce = Math.sin(state.tapImpulse * Math.PI) * 0.085;
+  const coreR = 16.2 * scaleFactor * (1 + breath + tapBounce);
+  const lobeBoost = 1 + 0.24 * state.energy + 0.22 * state.tapImpulse;
 
-  // Rotate all 3D lobes for the active voice into camera space
-  const rotated = activeOrbShape.lobes.map((l) => ({
-    ...rotateVec3(l, orbMotion.rotX, orbMotion.rotY, orbMotion.rotZ),
+  // Rotate all 3D lobes for the voice into camera space
+  const rotated = shape.lobes.map((l) => ({
+    ...rotateVec3(l, state.rotX, state.rotY, state.rotZ),
     amp: l.amp * lobeBoost
   }));
 
-  // Sample 96 silhouette points around the 2D orthographic equator (z = 0)
-  // Using a smooth spherical Gaussian kernel + soft tanh cap so there are ZERO sharp edges.
-  const N = 96;
-  const pts = new Array(N);
-  const maxR = 26.4;
-  const kSharp = activeOrbShape.sharpness || 2.2;
-  for (let i = 0; i < N; i++) {
-    const theta = (i / N) * Math.PI * 2;
+  // Smooth spherical Gaussian kernel + soft tanh cap for zero sharp edges
+  const pts = new Array(samples);
+  const maxR = 26.4 * scaleFactor;
+  const kSharp = shape.sharpness || 2.2;
+  for (let i = 0; i < samples; i++) {
+    const theta = (i / samples) * Math.PI * 2;
     const dx = Math.cos(theta);
     const dy = Math.sin(theta);
     let protrusion = 0;
     for (let k = 0; k < rotated.length; k++) {
       const lobe = rotated[k];
       const dot = dx * lobe.x + dy * lobe.y;
-      // Smooth spherical Gaussian bump: wide, soft, pillowy round lobes
       const bump = Math.exp(-kSharp * (1 - dot));
       protrusion += lobe.amp * 0.65 * bump;
     }
@@ -481,38 +559,35 @@ function renderOrbCanvasFrame() {
     pts[i] = { x: cx + dx * r, y: cy + dy * r };
   }
 
-  // Build smooth closed organic silhouette path
   ctx.beginPath();
-  for (let i = 0; i < N; i++) {
+  for (let i = 0; i < samples; i++) {
     const p0 = pts[i];
-    const p1 = pts[(i + 1) % N];
+    const p1 = pts[(i + 1) % samples];
     const mx = (p0.x + p1.x) * 0.5;
     const my = (p0.y + p1.y) * 0.5;
     if (i === 0) {
-      const prev = pts[N - 1];
+      const prev = pts[samples - 1];
       ctx.moveTo((prev.x + p0.x) * 0.5, (prev.y + p0.y) * 0.5);
     }
     ctx.quadraticCurveTo(p0.x, p0.y, mx, my);
   }
   ctx.closePath();
 
-  // Clip to the 2D protruding silhouette and paint the selected voice's rich palette
   ctx.save();
   ctx.clip();
 
-  if (popupVoiceOrb && popupVoiceOrb.complete && popupVoiceOrb.naturalWidth > 0) {
-    // Draw the voice SVG slightly oversized and drifting with 3D yaw/pitch so its gradient fills every protruding lobe
-    const driftX = Math.sin(orbMotion.rotY) * 4.5;
-    const driftY = Math.sin(orbMotion.rotX) * 4.5;
+  if (imgEl && imgEl.complete && imgEl.naturalWidth > 0) {
+    const driftX = Math.sin(state.rotY) * 4.5 * scaleFactor;
+    const driftY = Math.sin(state.rotX) * 4.5 * scaleFactor;
     const drawSize = cssSize * 1.48;
-    const hueDrift = Math.sin(orbMotion.phase * 0.65) * 14 * orbMotion.energy;
-    const satDrift = 1 + Math.sin(orbMotion.phase * 0.95 + 0.8) * 0.12 * orbMotion.energy;
-    const brightDrift = 1 + Math.cos(orbMotion.phase * 0.75) * 0.05 * orbMotion.energy;
-    if (orbMotion.energy > 0.02) {
+    const hueDrift = Math.sin(state.phase * 0.65) * 14 * state.energy;
+    const satDrift = 1 + Math.sin(state.phase * 0.95 + 0.8) * 0.12 * state.energy;
+    const brightDrift = 1 + Math.cos(state.phase * 0.75) * 0.05 * state.energy;
+    if (state.energy > 0.1) {
       ctx.filter = `hue-rotate(${hueDrift.toFixed(1)}deg) saturate(${satDrift.toFixed(2)}) brightness(${brightDrift.toFixed(2)})`;
     }
     ctx.drawImage(
-      popupVoiceOrb,
+      imgEl,
       cx - drawSize / 2 + driftX,
       cy - drawSize / 2 + driftY,
       drawSize,
@@ -528,7 +603,6 @@ function renderOrbCanvasFrame() {
     ctx.fillRect(0, 0, cssSize, cssSize);
   }
 
-  // Subtle 2D-perspective cues for lobes sweeping across the front face (z > 0)
   for (let k = 0; k < rotated.length; k++) {
     const lobe = rotated[k];
     if (lobe.z > 0.15) {
@@ -544,8 +618,7 @@ function renderOrbCanvasFrame() {
     }
   }
 
-  // Soft spherical core shading so the center reads as a round volume without harsh rim contrast
-  const coreShade = ctx.createRadialGradient(cx - 5, cy - 6, 2, cx, cy, 27);
+  const coreShade = ctx.createRadialGradient(cx - 5 * scaleFactor, cy - 6 * scaleFactor, 2, cx, cy, 27 * scaleFactor);
   coreShade.addColorStop(0, "rgba(255, 255, 255, 0.2)");
   coreShade.addColorStop(0.62, "rgba(0, 0, 0, 0)");
   coreShade.addColorStop(1, "rgba(12, 8, 28, 0.16)");
@@ -556,61 +629,51 @@ function renderOrbCanvasFrame() {
   ctx.restore();
 }
 
-function tickOrbProceduralMotion(ts) {
-  if (!voiceOrbCanvas) {
-    orbMotion.rafId = null;
-    return;
-  }
-
-  const dt = orbMotion.lastTs ? Math.min(0.05, (ts - orbMotion.lastTs) / 1000) : 0.016;
-  orbMotion.lastTs = ts;
-
-  const isActive = currentStatus === "playing" || currentStatus === "loading" || orbMotion.hovered || ts < orbMotion.tapHoldUntil;
-  const targetEnergy = currentStatus === "playing"
-    ? 1
-    : (currentStatus === "loading"
-      ? 0.9
-      : (ts < orbMotion.tapHoldUntil ? 0.95 : (orbMotion.hovered ? 0.58 : 0)));
-
-  orbMotion.energy += (targetEnergy - orbMotion.energy) * Math.min(1, dt * 6.0);
-  orbMotion.tapImpulse *= Math.exp(-dt * 4.8);
-
-  const speed = (currentStatus === "loading" ? 1.85 : 1.05) * (orbMotion.energy + orbMotion.tapImpulse * 1.15);
-  orbMotion.rotY += dt * 1.25 * speed;
-  orbMotion.rotX += dt * 0.78 * speed;
-  orbMotion.rotZ += dt * 0.34 * speed;
-  orbMotion.phase += dt * (currentStatus === "loading" ? 4.2 : 2.6);
-
-  renderOrbCanvasFrame();
-
-  if (!isActive && orbMotion.energy < 0.01 && orbMotion.tapImpulse < 0.01) {
-    orbMotion.energy = 0;
-    orbMotion.tapImpulse = 0;
-    renderOrbCanvasFrame();
-    orbMotion.rafId = null;
-    orbMotion.lastTs = 0;
-    return;
-  }
-
-  orbMotion.rafId = window.requestAnimationFrame(tickOrbProceduralMotion);
+function renderOrbCanvasFrame() {
+  draw3DLobedOrb(voiceOrbCanvas, activeOrbShape, orbMotion, popupVoiceOrb, 56, 96);
 }
 
-function syncOrbProceduralMotion(withTapImpulse = false) {
+function tickAllOrbs(ts) {
+  const dt = sharedOrbLastTs ? Math.min(0.05, (ts - sharedOrbLastTs) / 1000) : 0.016;
+  sharedOrbLastTs = ts;
+
+  const pickerOpen = voicePickerPanel && !voicePickerPanel.classList.contains("hidden");
+  const mainVisible = configuredView && !configuredView.classList.contains("hidden");
+
+  if (mainVisible && voiceOrbCanvas) {
+    stepOrbPhysics(orbMotion, ts, dt, currentStatus === "playing", currentStatus === "loading");
+    renderOrbCanvasFrame();
+  }
+
+  if (pickerOpen && activePickerOrbs.size > 0) {
+    for (const entry of activePickerOrbs.values()) {
+      if (!entry.visible) continue;
+      const isHoverPlaying = currentIsHoverAutoplay && activeHoverVoiceKey === entry.key && (currentStatus === "playing" || currentStatus === "loading");
+      stepOrbPhysics(entry.state, ts, dt, isHoverPlaying, false);
+      draw3DLobedOrb(entry.canvas, entry.shape, entry.state, entry.img, 56, 60);
+    }
+  }
+
+  sharedOrbRafId = window.requestAnimationFrame(tickAllOrbs);
+}
+
+function ensureSharedOrbLoop() {
   if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
     renderOrbCanvasFrame();
     return;
   }
+  if (!sharedOrbRafId) {
+    sharedOrbLastTs = 0;
+    sharedOrbRafId = window.requestAnimationFrame(tickAllOrbs);
+  }
+}
+
+function syncOrbProceduralMotion(withTapImpulse = false) {
   if (withTapImpulse) {
     orbMotion.tapImpulse = 1;
-    orbMotion.tapHoldUntil = performance.now() + 2800;
+    orbMotion.tapHoldUntil = performance.now() + 1800;
   }
-  const shouldRun = withTapImpulse || orbMotion.hovered || currentStatus === "playing" || currentStatus === "loading" || orbMotion.energy > 0.01;
-  if (shouldRun && !orbMotion.rafId) {
-    orbMotion.lastTs = 0;
-    orbMotion.rafId = window.requestAnimationFrame(tickOrbProceduralMotion);
-  } else if (!shouldRun) {
-    renderOrbCanvasFrame();
-  }
+  ensureSharedOrbLoop();
 }
 
 if (popupVoiceOrb) {
@@ -620,14 +683,49 @@ if (popupVoiceOrb) {
   });
 }
 
+let heroHoverPlayTimer = null;
+
+async function stopHoverTriggeredSample() {
+  if (!currentIsHoverAutoplay) return;
+  currentIsHoverAutoplay = false;
+  activeHoverVoiceKey = null;
+  for (const [el] of activePickerOrbs) {
+    el.classList.remove("is-hover-playing");
+  }
+  stopHostedSampleAudio();
+  await chrome.runtime.sendMessage({ type: "STOP" });
+  if (!chrome.runtime.id) {
+    renderPlaybackState({ status: "idle", isSample: false, progress: 0, totalChunks: 0, chunkIndex: 0, preview: "" });
+  }
+}
+
 if (voiceOrbPlayBtn) {
   voiceOrbPlayBtn.addEventListener("mouseenter", () => {
     orbMotion.hovered = true;
-    syncOrbProceduralMotion();
+    orbMotion.burstUntil = performance.now() + 500;
+    orbMotion.dipUntil = 0;
+    ensureSharedOrbLoop();
+
+    clearTimeout(heroHoverPlayTimer);
+    if (currentStatus === "idle" || currentStatus === "error") {
+      heroHoverPlayTimer = setTimeout(() => {
+        if (orbMotion.hovered && (currentStatus === "idle" || currentStatus === "error")) {
+          const [languageCode, voiceName] = selectedVoiceVal.split("|");
+          playVoiceSample(languageCode, voiceName, true);
+        }
+      }, 2000);
+    }
   });
   voiceOrbPlayBtn.addEventListener("mouseleave", () => {
+    clearTimeout(heroHoverPlayTimer);
+    heroHoverPlayTimer = null;
     orbMotion.hovered = false;
-    syncOrbProceduralMotion();
+    orbMotion.burstUntil = 0;
+    orbMotion.dipUntil = performance.now() + 500;
+    ensureSharedOrbLoop();
+    if (currentIsHoverAutoplay) {
+      stopHoverTriggeredSample();
+    }
   });
 }
 
@@ -704,11 +802,12 @@ async function tryPlayHostedSampleMp3(voiceName, phrase) {
   }
 }
 
-async function playSelectedVoiceSample() {
-  if (!voiceSelect.value) return;
-  const [languageCode, voiceName] = voiceSelect.value.split("|");
+async function playVoiceSample(languageCode, voiceName, fromHover = false) {
+  if (!languageCode || !voiceName) return;
   const phrase = pickRandomOrbDemoPhrase();
   currentIsSample = true;
+  currentIsHoverAutoplay = Boolean(fromHover);
+  activeHoverVoiceKey = fromHover ? `${languageCode}|${voiceName}` : null;
   syncOrbProceduralMotion(true);
   previewText.textContent = `“${phrase.text}”`;
 
@@ -729,12 +828,24 @@ async function playSelectedVoiceSample() {
   });
   if (!res?.ok && res?.error) {
     orbMotion.tapHoldUntil = 0;
+    currentIsHoverAutoplay = false;
+    activeHoverVoiceKey = null;
     renderPlaybackState({ status: "error", error: res.error, totalChunks: 0, chunkIndex: 0, preview: "" });
   }
 }
 
+async function playSelectedVoiceSample() {
+  if (!selectedVoiceVal) return;
+  const [languageCode, voiceName] = selectedVoiceVal.split("|");
+  await playVoiceSample(languageCode, voiceName, false);
+}
+
 if (voiceOrbPlayBtn) {
   voiceOrbPlayBtn.addEventListener("click", async () => {
+    clearTimeout(heroHoverPlayTimer);
+    heroHoverPlayTimer = null;
+    currentIsHoverAutoplay = false;
+    activeHoverVoiceKey = null;
     syncOrbProceduralMotion(true);
     if (activeHostedSampleAudio) {
       if (!activeHostedSampleAudio.paused) {
@@ -786,6 +897,8 @@ if (voiceOrbPlayBtn) {
 }
 
 pauseResumeBtn.addEventListener("click", async () => {
+  nudgeHeroOrb(0.55);
+  currentIsHoverAutoplay = false;
   if (activeHostedSampleAudio) {
     if (!activeHostedSampleAudio.paused) {
       activeHostedSampleAudio.pause();
@@ -818,6 +931,9 @@ pauseResumeBtn.addEventListener("click", async () => {
 });
 
 stopBtn.addEventListener("click", async () => {
+  nudgeHeroOrb(0.45);
+  currentIsHoverAutoplay = false;
+  activeHoverVoiceKey = null;
   stopHostedSampleAudio();
   await chrome.runtime.sendMessage({ type: "STOP" });
   if (!chrome.runtime.id) {
@@ -826,6 +942,8 @@ stopBtn.addEventListener("click", async () => {
 });
 
 readSelectionBtn.addEventListener("click", async () => {
+  nudgeHeroOrb(0.75);
+  currentIsHoverAutoplay = false;
   const res = await chrome.runtime.sendMessage({ type: "READ_ACTIVE_TAB", selectionOnly: true });
   if (!res?.ok && res?.error) {
     renderPlaybackState({ status: "error", error: res.error, totalChunks: 0, chunkIndex: 0, preview: "" });
@@ -833,6 +951,8 @@ readSelectionBtn.addEventListener("click", async () => {
 });
 
 readPageBtn.addEventListener("click", async () => {
+  nudgeHeroOrb(0.75);
+  currentIsHoverAutoplay = false;
   const res = await chrome.runtime.sendMessage({ type: "READ_ACTIVE_TAB", selectionOnly: false });
   if (!res?.ok && res?.error) {
     renderPlaybackState({ status: "error", error: res.error, totalChunks: 0, chunkIndex: 0, preview: "" });
@@ -840,6 +960,8 @@ readPageBtn.addEventListener("click", async () => {
 });
 
 polishReadBtn.addEventListener("click", async () => {
+  nudgeHeroOrb(0.85);
+  currentIsHoverAutoplay = false;
   polishReadBtn.disabled = true;
   const labelSpan = polishReadBtn.querySelector("span");
   if (labelSpan) labelSpan.textContent = "Polishing with Gemini…";
@@ -854,62 +976,276 @@ polishReadBtn.addEventListener("click", async () => {
   }
 });
 
-function populatePopupVoices(voiceList, selectedVal) {
-  if (!window.AudiblyVoices) return;
-  const std = voiceList.filter((v) => v.tier === "standard");
-  const neural = voiceList.filter((v) => v.tier === "neural");
+// --- Custom 2-Column Visual Voice Picker Grid ---
+let pickerObserver = null;
 
-  voiceSelect.innerHTML = "";
-  const addGroup = (label, items) => {
-    const grp = document.createElement("optgroup");
-    grp.label = label;
-    for (const v of items) {
-      const opt = document.createElement("option");
-      opt.value = `${v.languageCode}|${v.name}`;
-      opt.textContent = window.AudiblyVoices.formatRealVoiceLabel(v);
-      opt.dataset.gender = v.gender || "";
-      grp.appendChild(opt);
-    }
-    voiceSelect.appendChild(grp);
-  };
+function shortVoiceTierTag(voiceName) {
+  const lower = (voiceName || "").toLowerCase();
+  if (lower.includes("chirp")) return "Chirp 3";
+  if (lower.includes("neural2")) return "Neural2";
+  if (lower.includes("wavenet")) return "WaveNet";
+  return "Standard";
+}
 
-  addGroup("Standard — 4M free chars/month", std);
-  addGroup("WaveNet, Neural2 & Chirp 3: HD — Free tier", neural);
+function getSelectedVoiceObject() {
+  return allPopupVoices.find((v) => `${v.languageCode}|${v.name}` === selectedVoiceVal) || allPopupVoices[0] || null;
+}
 
-  if ([...voiceSelect.options].some((o) => o.value === selectedVal)) {
-    voiceSelect.value = selectedVal;
+function updateSelectedVoiceLabel() {
+  if (!selectedVoiceLabel) return;
+  const v = getSelectedVoiceObject();
+  if (v && window.AudiblyVoices) {
+    selectedVoiceLabel.textContent = window.AudiblyVoices.formatRealVoiceLabel(v);
+  } else {
+    const [, name] = (selectedVoiceVal || "en-US|en-US-Standard-C").split("|");
+    selectedVoiceLabel.textContent = name || "en-US-Standard-C";
   }
 }
 
+function populatePopupVoices(voiceList, selectedVal) {
+  allPopupVoices = Array.isArray(voiceList) ? voiceList : [];
+  if (selectedVal && allPopupVoices.some((v) => `${v.languageCode}|${v.name}` === selectedVal)) {
+    selectedVoiceVal = selectedVal;
+  } else if (allPopupVoices.length > 0) {
+    selectedVoiceVal = `${allPopupVoices[0].languageCode}|${allPopupVoices[0].name}`;
+  }
+  const active = getSelectedVoiceObject();
+  selectedVoiceGender = active?.gender || "";
+  updateSelectedVoiceLabel();
+}
+
 function syncPopupVoiceOrb() {
-  if (!popupVoiceOrb || !voiceSelect.value) return;
-  const [, voiceName] = voiceSelect.value.split("|");
-  const gender = voiceSelect.options[voiceSelect.selectedIndex]?.dataset?.gender || "";
+  if (!popupVoiceOrb || !selectedVoiceVal) return;
+  const [, voiceName] = selectedVoiceVal.split("|");
+  const active = getSelectedVoiceObject();
+  selectedVoiceGender = active?.gender || selectedVoiceGender || "";
   if (voiceName) {
     activeOrbShape = buildVoiceLobes(voiceName);
     orbMotion.rotY = activeOrbShape.initRotY;
     orbMotion.rotX = activeOrbShape.initRotX;
     orbMotion.rotZ = activeOrbShape.initRotZ;
     popupVoiceOrb.src = window.AudiblyVoices
-      ? window.AudiblyVoices.getVoiceOrbDataUrl(voiceName, gender)
+      ? window.AudiblyVoices.getVoiceOrbDataUrl(voiceName, selectedVoiceGender)
       : `icons/voices/${voiceName}.svg`;
     applyVoiceAccentColors();
     renderOrbCanvasFrame();
   }
 }
 
-voiceSelect.addEventListener("change", async () => {
-  const [languageCode, voiceName] = voiceSelect.value.split("|");
-  syncPopupVoiceOrb();
-  await chrome.storage.local.set({ languageCode, voiceName });
-  await playSelectedVoiceSample();
-});
+function clearPickerOrbs() {
+  for (const entry of activePickerOrbs.values()) {
+    clearTimeout(entry.hoverTimer);
+  }
+  activePickerOrbs.clear();
+  if (pickerObserver) {
+    pickerObserver.disconnect();
+    pickerObserver = null;
+  }
+}
+
+function renderVoicePickerGrid() {
+  if (!voicePickerList) return;
+  clearPickerOrbs();
+  voicePickerList.innerHTML = "";
+
+  const q = (voiceSearchInput?.value || "").trim().toLowerCase();
+  const filtered = allPopupVoices.filter((v) => {
+    const nameLower = (v.name || "").toLowerCase();
+    if (activePickerFilter !== "all") {
+      if (activePickerFilter.startsWith("en-")) {
+        if (v.languageCode !== activePickerFilter) return false;
+      } else if (activePickerFilter === "chirp3") {
+        if (!nameLower.includes("chirp")) return false;
+      } else if (!nameLower.includes(activePickerFilter)) {
+        return false;
+      }
+    }
+    if (q) {
+      const label = window.AudiblyVoices ? window.AudiblyVoices.formatRealVoiceLabel(v).toLowerCase() : nameLower;
+      return nameLower.includes(q) || label.includes(q) || (v.languageCode || "").toLowerCase().includes(q) || (v.gender || "").toLowerCase().includes(q);
+    }
+    return true;
+  });
+
+  if (filtered.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "picker-empty";
+    empty.textContent = "No voices match that filter.";
+    voicePickerList.appendChild(empty);
+    return;
+  }
+
+  if (typeof IntersectionObserver !== "undefined") {
+    pickerObserver = new IntersectionObserver((entries) => {
+      for (const ioEntry of entries) {
+        const item = activePickerOrbs.get(ioEntry.target);
+        if (item) item.visible = ioEntry.isIntersecting;
+      }
+    }, { root: voicePickerList, rootMargin: "80px 0px" });
+  }
+
+  for (const v of filtered) {
+    const key = `${v.languageCode}|${v.name}`;
+    const isSelected = key === selectedVoiceVal;
+    const tile = document.createElement("button");
+    tile.type = "button";
+    tile.className = `picker-row${isSelected ? " selected" : ""}`;
+    tile.setAttribute("role", "option");
+    tile.setAttribute("aria-selected", String(isSelected));
+    tile.dataset.voiceKey = key;
+
+    const orbWrap = document.createElement("div");
+    orbWrap.className = "picker-orb-wrap";
+
+    const canvas = document.createElement("canvas");
+    canvas.className = "picker-orb-canvas";
+    canvas.width = 112;
+    canvas.height = 112;
+    canvas.setAttribute("aria-hidden", "true");
+
+    const badge = document.createElement("span");
+    badge.className = "picker-orb-hover-badge";
+    badge.setAttribute("aria-hidden", "true");
+    badge.innerHTML = `<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6.5" y="5" width="3.8" height="14" rx="1.9"/><rect x="13.7" y="5" width="3.8" height="14" rx="1.9"/></svg>`;
+
+    orbWrap.appendChild(canvas);
+    orbWrap.appendChild(badge);
+
+    const meta = document.createElement("div");
+    meta.className = "picker-row-meta";
+    const shortName = v.name.replace(/^en-[A-Z]{2}-/, "");
+    const nameEl = document.createElement("div");
+    nameEl.className = "picker-row-name";
+    nameEl.textContent = shortName;
+
+    const subEl = document.createElement("div");
+    subEl.className = "picker-row-sub";
+    const regionText = document.createElement("span");
+    regionText.textContent = `${v.languageCode.replace("en-", "")} · ${v.gender === "MALE" ? "Male" : "Female"}`;
+    const tierTag = document.createElement("span");
+    tierTag.className = "picker-tier-tag";
+    tierTag.textContent = shortVoiceTierTag(v.name);
+    subEl.appendChild(regionText);
+    subEl.appendChild(tierTag);
+
+    meta.appendChild(nameEl);
+    meta.appendChild(subEl);
+    tile.appendChild(orbWrap);
+    tile.appendChild(meta);
+
+    const shape = buildVoiceLobes(v.name);
+    const state = createOrbAnimState(shape);
+    const img = getCachedOrbImage(v.name, v.gender || "");
+    const entry = { key, canvas, shape, state, img, voice: v, visible: !pickerObserver, hoverTimer: null };
+    activePickerOrbs.set(tile, entry);
+
+    if (pickerObserver) {
+      pickerObserver.observe(tile);
+    }
+
+    // NPC hover physics (+500ms burst, 2s hover autoplay, -500ms dip + stop on leave)
+    tile.addEventListener("mouseenter", () => {
+      state.hovered = true;
+      state.burstUntil = performance.now() + 500;
+      state.dipUntil = 0;
+      ensureSharedOrbLoop();
+
+      clearTimeout(entry.hoverTimer);
+      entry.hoverTimer = setTimeout(async () => {
+        if (!state.hovered) return;
+        for (const [el] of activePickerOrbs) el.classList.remove("is-hover-playing");
+        tile.classList.add("is-hover-playing");
+        await playVoiceSample(v.languageCode, v.name, true);
+      }, 2000);
+    });
+
+    tile.addEventListener("mouseleave", () => {
+      clearTimeout(entry.hoverTimer);
+      entry.hoverTimer = null;
+      state.hovered = false;
+      state.burstUntil = 0;
+      state.dipUntil = performance.now() + 500;
+      tile.classList.remove("is-hover-playing");
+      ensureSharedOrbLoop();
+      if (currentIsHoverAutoplay && activeHoverVoiceKey === key) {
+        stopHoverTriggeredSample();
+      }
+    });
+
+    tile.addEventListener("click", async () => {
+      clearTimeout(entry.hoverTimer);
+      entry.hoverTimer = null;
+      currentIsHoverAutoplay = false;
+      activeHoverVoiceKey = null;
+      selectedVoiceVal = key;
+      selectedVoiceGender = v.gender || "";
+      updateSelectedVoiceLabel();
+      syncPopupVoiceOrb();
+      closeVoicePicker();
+      await chrome.storage.local.set({ languageCode: v.languageCode, voiceName: v.name });
+      await playSelectedVoiceSample();
+    });
+
+    voicePickerList.appendChild(tile);
+    draw3DLobedOrb(canvas, shape, state, img, 56, 60);
+  }
+
+  ensureSharedOrbLoop();
+}
+
+function openVoicePicker() {
+  if (!voicePickerPanel) return;
+  nudgeHeroOrb(0.65);
+  settingsPanel.classList.add("hidden");
+  configuredView.classList.add("hidden");
+  voicePickerPanel.classList.remove("hidden");
+  if (voicePickerTrigger) voicePickerTrigger.setAttribute("aria-expanded", "true");
+  renderVoicePickerGrid();
+}
+
+function closeVoicePicker() {
+  if (!voicePickerPanel) return;
+  if (currentIsHoverAutoplay) {
+    stopHoverTriggeredSample();
+  }
+  clearPickerOrbs();
+  voicePickerPanel.classList.add("hidden");
+  if (voicePickerTrigger) voicePickerTrigger.setAttribute("aria-expanded", "false");
+  (hasConfiguredKey ? configuredView : unconfiguredView).classList.remove("hidden");
+  nudgeHeroOrb(0.45);
+}
+
+if (voicePickerTrigger) {
+  voicePickerTrigger.addEventListener("click", openVoicePicker);
+}
+
+if (closeVoicePickerBtn) {
+  closeVoicePickerBtn.addEventListener("click", closeVoicePicker);
+}
+
+if (voiceSearchInput) {
+  voiceSearchInput.addEventListener("input", () => renderVoicePickerGrid());
+}
+
+if (voiceFilterPills) {
+  voiceFilterPills.addEventListener("click", (e) => {
+    const btn = e.target.closest(".picker-pill");
+    if (!btn) return;
+    activePickerFilter = btn.dataset.filter || "all";
+    for (const pill of voiceFilterPills.querySelectorAll(".picker-pill")) {
+      pill.classList.toggle("active", pill === btn);
+    }
+    renderVoicePickerGrid();
+  });
+}
 
 speedSlider.addEventListener("input", () => {
   speedValue.textContent = `${Number(speedSlider.value).toFixed(2)}×`;
+  nudgeHeroOrb(0.45);
 });
 
 speedSlider.addEventListener("change", async () => {
+  nudgeHeroOrb(0.6);
   await chrome.storage.local.set({ speakingRate: Number(speedSlider.value) });
 });
 
@@ -936,6 +1272,7 @@ function setConnectionState(mode) {
 
 if (usageToggleBtn && usageDetails) {
   usageToggleBtn.addEventListener("click", () => {
+    nudgeHeroOrb(0.45);
     const isExpanded = usageToggleBtn.getAttribute("aria-expanded") === "true";
     const next = !isExpanded;
     usageToggleBtn.setAttribute("aria-expanded", String(next));
@@ -1054,11 +1391,13 @@ if (runTroubleshootConfirmBtn && troubleshootConfirmModal) {
 }
 
 freeTierGuardToggle.addEventListener("change", async () => {
+  nudgeHeroOrb(0.5);
   syncGuardStateLabel();
   await chrome.storage.local.set({ freeTierGuard: freeTierGuardToggle.checked });
 });
 
 autoSendToggle.addEventListener("change", async () => {
+  nudgeHeroOrb(0.45);
   await chrome.storage.local.set({ autoSendContextMenu: autoSendToggle.checked });
 });
 
@@ -1115,10 +1454,12 @@ async function init() {
       ? data.cachedFreeVoices
       : window.AudiblyVoices.BUILTIN_FREE_VOICES;
     populatePopupVoices(list, val);
-  } else if ([...voiceSelect.options].some((o) => o.value === val)) {
-    voiceSelect.value = val;
+  } else {
+    selectedVoiceVal = val;
+    updateSelectedVoiceLabel();
   }
   syncPopupVoiceOrb();
+  ensureSharedOrbLoop();
 
   const rate = Number(data.speakingRate) || 1.0;
   speedSlider.value = String(rate);
