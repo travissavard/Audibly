@@ -267,11 +267,11 @@ function renderOrbCanvasFrame() {
   const cx = cssSize / 2;
   const cy = cssSize / 2;
 
-  // Breathing core radius + tap bounce
-  const breath = Math.sin(orbMotion.phase) * 0.065 * orbMotion.energy;
-  const tapBounce = Math.sin(orbMotion.tapImpulse * Math.PI) * 0.11;
-  const coreR = 17.6 * (1 + breath + tapBounce);
-  const lobeBoost = 1 + 0.32 * orbMotion.energy + 0.35 * orbMotion.tapImpulse;
+  // Breathing core radius + tap bounce (sized so lobes never hit the canvas edge)
+  const breath = Math.sin(orbMotion.phase) * 0.055 * orbMotion.energy;
+  const tapBounce = Math.sin(orbMotion.tapImpulse * Math.PI) * 0.085;
+  const coreR = 16.2 * (1 + breath + tapBounce);
+  const lobeBoost = 1 + 0.24 * orbMotion.energy + 0.22 * orbMotion.tapImpulse;
 
   // Rotate all 3D lobes into camera space
   const rotated = ORB_3D_LOBES.map((l) => ({
@@ -279,9 +279,11 @@ function renderOrbCanvasFrame() {
     amp: l.amp * lobeBoost
   }));
 
-  // Sample 72 silhouette points around the 2D orthographic equator (z = 0)
-  const N = 72;
+  // Sample 96 silhouette points around the 2D orthographic equator (z = 0)
+  // Using a smooth spherical Gaussian kernel + soft tanh cap so there are ZERO sharp edges.
+  const N = 96;
   const pts = new Array(N);
+  const maxR = 26.4;
   for (let i = 0; i < N; i++) {
     const theta = (i / N) * Math.PI * 2;
     const dx = Math.cos(theta);
@@ -290,13 +292,12 @@ function renderOrbCanvasFrame() {
     for (let k = 0; k < rotated.length; k++) {
       const lobe = rotated[k];
       const dot = dx * lobe.x + dy * lobe.y;
-      if (dot > 0) {
-        // Lobes near the horizon (|z| small -> longer (x,y) projection) protrude far out;
-        // lobes facing front/back (|z| near 1) shrink smoothly into the spherical core.
-        protrusion += lobe.amp * Math.pow(dot, 3.0);
-      }
+      // Smooth spherical Gaussian bump: infinitely differentiable, pillowy round lobes
+      const bump = Math.exp(-3.2 * (1 - dot));
+      protrusion += lobe.amp * 0.72 * bump;
     }
-    const r = Math.min(26.8, coreR * (1 + protrusion));
+    const rawR = coreR * (1 + protrusion);
+    const r = maxR * Math.tanh(rawR / maxR);
     pts[i] = { x: cx + dx * r, y: cy + dy * r };
   }
 
