@@ -19,6 +19,10 @@
   --shadow: 0 10px 28px rgba(48, 33, 78, 0.06);
 }
 
+html:has(body.theme-dark) {
+  color-scheme: dark;
+}
+
 body.theme-dark {
   color-scheme: dark;
   --bg: #161322;
