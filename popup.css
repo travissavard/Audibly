@@ -1017,7 +1017,7 @@ body.theme-dark .coffee-link:hover {
 }
 
 .picker-row-name {
-  font-size: 11.5px;
+  font-size: 10.5px;
   font-weight: 800;
   color: var(--ink);
   white-space: nowrap;

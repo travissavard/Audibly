@@ -1182,15 +1182,17 @@ function renderVoicePickerGrid() {
 
     const meta = document.createElement("div");
     meta.className = "picker-row-meta";
-    const shortName = v.name.replace(/^en-[A-Z]{2}-/, "");
     const nameEl = document.createElement("div");
     nameEl.className = "picker-row-name";
-    nameEl.textContent = shortName;
+    nameEl.textContent = v.name;
+    nameEl.title = v.name;
 
     const subEl = document.createElement("div");
     subEl.className = "picker-row-sub";
+    const rawGender = (v.gender || v.ssmlGender || "").toLowerCase();
+    const genderLabel = rawGender === "male" ? "Male" : (rawGender === "female" ? "Female" : "");
     const regionText = document.createElement("span");
-    regionText.textContent = `${v.languageCode.replace("en-", "")} · ${v.gender === "MALE" ? "Male" : "Female"}`;
+    regionText.textContent = genderLabel ? `${v.languageCode} · ${genderLabel}` : v.languageCode;
     const tierTag = document.createElement("span");
     tierTag.className = "picker-tier-tag";
     tierTag.textContent = shortVoiceTierTag(v.name);
