@@ -1030,21 +1030,23 @@ body.theme-dark .coffee-link:hover {
   color: var(--muted);
   margin-top: 3px;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 5px;
+  gap: 4px;
 }
 
 .picker-tier-tag {
   font-size: 9px;
   font-weight: 800;
-  padding: 1px 6px;
+  padding: 1px 7px;
   border-radius: 999px;
   background: var(--canvas);
   border: 1px solid var(--line);
   color: var(--muted);
   text-transform: uppercase;
   letter-spacing: 0.04em;
+  white-space: nowrap;
 }
 
 .picker-row.selected .picker-tier-tag {
