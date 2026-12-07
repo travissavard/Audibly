@@ -1050,10 +1050,21 @@ let pickerObserver = null;
 
 function shortVoiceTierTag(voiceName) {
   const lower = (voiceName || "").toLowerCase();
-  if (lower.includes("chirp")) return "Chirp 3";
+  if (lower.includes("chirp3-hd") || lower.includes("chirp")) return "Chirp3 HD";
   if (lower.includes("neural2")) return "Neural2";
   if (lower.includes("wavenet")) return "WaveNet";
   return "Standard";
+}
+
+function formatCleanVoiceName(voiceName) {
+  if (!voiceName) return "";
+  // e.g. "en-US-Chirp3-HD-Zephyr" -> "Zephyr"
+  const chirpMatch = voiceName.match(/Chirp3-HD-(.+)$/i);
+  if (chirpMatch) return chirpMatch[1];
+  // e.g. "en-US-Standard-A" -> "Voice A", "en-GB-Neural2-F" -> "Voice F"
+  const letterMatch = voiceName.match(/-(Standard|Wavenet|Neural2)-([A-Z0-9]+)$/i);
+  if (letterMatch) return `Voice ${letterMatch[2]}`;
+  return voiceName.replace(/^en-[A-Z]{2}-/, "");
 }
 
 function getSelectedVoiceObject() {
@@ -1184,15 +1195,16 @@ function renderVoicePickerGrid() {
     meta.className = "picker-row-meta";
     const nameEl = document.createElement("div");
     nameEl.className = "picker-row-name";
-    nameEl.textContent = v.name;
+    nameEl.textContent = formatCleanVoiceName(v.name);
     nameEl.title = v.name;
 
     const subEl = document.createElement("div");
     subEl.className = "picker-row-sub";
     const rawGender = (v.gender || v.ssmlGender || "").toLowerCase();
     const genderLabel = rawGender === "male" ? "Male" : (rawGender === "female" ? "Female" : "");
+    const regionCode = (v.languageCode || "").replace(/^en-/i, "");
     const regionText = document.createElement("span");
-    regionText.textContent = genderLabel ? `${v.languageCode} · ${genderLabel}` : v.languageCode;
+    regionText.textContent = genderLabel ? `${regionCode} · ${genderLabel}` : regionCode;
     const tierTag = document.createElement("span");
     tierTag.className = "picker-tier-tag";
     tierTag.textContent = shortVoiceTierTag(v.name);
