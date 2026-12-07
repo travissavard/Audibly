@@ -1144,11 +1144,7 @@ function renderVoicePickerGrid() {
     }
     if (activeGenderFilter !== "all") {
       const g = (v.gender || v.ssmlGender || "").toLowerCase();
-      if (activeGenderFilter === "neutral") {
-        if (g !== "neutral" && g !== "ssml_voice_gender_unspecified" && g !== "") return false;
-      } else if (g !== activeGenderFilter) {
-        return false;
-      }
+      if (g !== activeGenderFilter) return false;
     }
     if (q) {
       const label = window.AudiblyVoices ? window.AudiblyVoices.formatRealVoiceLabel(v).toLowerCase() : nameLower;
