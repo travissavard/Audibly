@@ -167,7 +167,7 @@
 
           <div class="meter-group">
             <div class="meter-label">
-              <span>Standard (4M/mo)</span>
+              <span id="stdLimitLabel">Standard (4M/mo)</span>
               <span id="stdUsageText" class="muted">0 / 4.0M</span>
             </div>
             <div class="bar"><div id="stdUsageBar" class="fill std"></div></div>
@@ -175,7 +175,7 @@
 
           <div class="meter-group">
             <div class="meter-label">
-              <span>Neural2 / WaveNet / Chirp3</span>
+              <span id="neuralLimitLabel">Neural2 / WaveNet / Chirp3</span>
               <span id="neuralUsageText" class="muted">0 / 1.0M</span>
             </div>
             <div class="bar"><div id="neuralUsageBar" class="fill neural"></div></div>
@@ -283,6 +283,52 @@
       </div>
 
       <div class="card">
+        <div class="setting-row">
+          <div>
+            <div class="setting-title">TTS Provider (OpenAPI)</div>
+            <div class="setting-desc">Use Google Cloud TTS or any OpenAI-compatible <code>/v1/audio/speech</code> API (OpenAI, NVIDIA, OpenRouter, local).</div>
+          </div>
+        </div>
+        <select id="providerSelect" class="setting-input" aria-label="TTS Provider">
+          <option value="google">Google Cloud TTS (Free Tier)</option>
+          <option value="openai-compat">OpenAI-Compatible (/v1/audio/speech)</option>
+        </select>
+
+        <div id="customProviderFields" class="custom-provider-fields hidden">
+          <label class="setting-field">
+            <span class="setting-mini-label">Base URL</span>
+            <input id="customBaseUrlInput" type="url" class="setting-input" placeholder="https://api.openai.com/v1">
+          </label>
+          <label class="setting-field">
+            <span class="setting-mini-label">API Key (Bearer, optional for localhost)</span>
+            <input id="customApiKeyInput" type="password" class="setting-input" placeholder="sk-...">
+          </label>
+          <div class="setting-two-col">
+            <label class="setting-field">
+              <span class="setting-mini-label">Model</span>
+              <input id="customModelInput" type="text" class="setting-input" placeholder="tts-1">
+            </label>
+            <label class="setting-field">
+              <span class="setting-mini-label">Voice ID</span>
+              <input id="customVoiceInput" type="text" class="setting-input" placeholder="nova">
+            </label>
+          </div>
+          <div class="provider-save-row">
+            <span id="providerStatusMsg" class="setting-desc"></span>
+            <button id="saveProviderBtn" type="button" class="btn pill-violet small-btn">Save Provider</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="setting-row">
+          <div>
+            <div class="setting-title">Sync voices &amp; free-tier caps</div>
+            <div class="setting-desc">Fetch Google’s latest live voice catalog and adaptive free-tier limits.</div>
+          </div>
+          <button id="syncCatalogBtn" type="button" class="btn soft-purple small-btn">Sync</button>
+        </div>
+
         <div class="setting-row no-border">
           <div>
             <div class="setting-title">Local usage estimate</div>

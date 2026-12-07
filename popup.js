@@ -13,6 +13,17 @@ const autoPolishToggle = document.getElementById("autoPolishToggle");
 const showOverlayToggle = document.getElementById("showOverlayToggle");
 const dimOverlayToggle = document.getElementById("dimOverlayToggle");
 const resetUsageBtn = document.getElementById("resetUsageBtn");
+const syncCatalogBtn = document.getElementById("syncCatalogBtn");
+const providerSelect = document.getElementById("providerSelect");
+const customProviderFields = document.getElementById("customProviderFields");
+const customBaseUrlInput = document.getElementById("customBaseUrlInput");
+const customApiKeyInput = document.getElementById("customApiKeyInput");
+const customModelInput = document.getElementById("customModelInput");
+const customVoiceInput = document.getElementById("customVoiceInput");
+const saveProviderBtn = document.getElementById("saveProviderBtn");
+const providerStatusMsg = document.getElementById("providerStatusMsg");
+const stdLimitLabel = document.getElementById("stdLimitLabel");
+const neuralLimitLabel = document.getElementById("neuralLimitLabel");
 
 const statusBadge = document.getElementById("statusBadge");
 const statusBadgeFill = document.getElementById("statusBadgeFill");
@@ -76,6 +87,8 @@ let selectedVoiceVal = "en-US|en-US-Standard-C";
 let selectedVoiceGender = "FEMALE";
 let activePickerFilter = "all";
 let activeGenderFilter = "all";
+let activeProvider = "google";
+let effectiveLimits = { standardLimit: 4_000_000, neuralLimit: 1_000_000 };
 let hasConfiguredKey = false;
 let badgeProgressValue = 0;
 let badgeProgressHasRealData = false;
@@ -212,6 +225,106 @@ resetUsageBtn.addEventListener("click", async () => {
   setTimeout(() => { resetUsageBtn.textContent = "Reset"; }, 1200);
 });
 
+if (syncCatalogBtn) {
+  syncCatalogBtn.addEventListener("click", async () => {
+    syncCatalogBtn.disabled = true;
+    syncCatalogBtn.textContent = "Syncing…";
+    try {
+      const [limitsRes, voicesRes] = await Promise.all([
+        chrome.runtime.sendMessage({ type: "SYNC_FREE_TIER_LIMITS", force: true }).catch(() => null),
+        chrome.runtime.sendMessage({ type: "SYNC_VOICES", force: true }).catch(() => null)
+      ]);
+      if (limitsRes?.limits) {
+        effectiveLimits = limitsRes.limits;
+        const { usage } = await chrome.storage.local.get("usage");
+        renderUsage(usage);
+      }
+      if (voicesRes?.ok && Array.isArray(voicesRes.voices) && activeProvider !== "openai-compat") {
+        const stored = await chrome.storage.local.get(["languageCode", "voiceName"]);
+        const val = `${stored.languageCode || "en-US"}|${stored.voiceName || "en-US-Standard-C"}`;
+        populatePopupVoices(voicesRes.voices, val);
+        syncPopupVoiceOrb();
+      }
+      syncCatalogBtn.textContent = "Synced!";
+      setTimeout(() => { syncCatalogBtn.textContent = "Sync"; }, 1400);
+    } finally {
+      syncCatalogBtn.disabled = false;
+    }
+  });
+}
+
+if (providerSelect && customProviderFields) {
+  providerSelect.addEventListener("change", async () => {
+    activeProvider = providerSelect.value === "openai-compat" ? "openai-compat" : "google";
+    customProviderFields.classList.toggle("hidden", activeProvider !== "openai-compat");
+    if (activeProvider === "google") {
+      await chrome.storage.local.set({ ttsProvider: "google" });
+      const data = await chrome.storage.local.get(["cachedFreeVoices", "languageCode", "voiceName", "apiKey"]);
+      hasConfiguredKey = Boolean(data.apiKey);
+      const list = Array.isArray(data.cachedFreeVoices) && data.cachedFreeVoices.length > 0
+        ? data.cachedFreeVoices
+        : (window.AudiblyVoices?.BUILTIN_FREE_VOICES || []);
+      populatePopupVoices(list, `${data.languageCode || "en-US"}|${data.voiceName || "en-US-Standard-C"}`);
+      syncPopupVoiceOrb();
+      setConnectionState(hasConfiguredKey ? "connected" : "disconnected");
+    }
+  });
+}
+
+if (saveProviderBtn) {
+  saveProviderBtn.addEventListener("click", async () => {
+    const baseUrl = (customBaseUrlInput?.value || "https://api.openai.com/v1").trim().replace(/\/+$/, "");
+    const apiKey = (customApiKeyInput?.value || "").trim();
+    const model = (customModelInput?.value || "tts-1").trim();
+    const voice = (customVoiceInput?.value || "nova").trim();
+
+    let originPattern = null;
+    try {
+      const parsed = new URL(baseUrl);
+      originPattern = `${parsed.origin}/*`;
+    } catch {
+      if (providerStatusMsg) providerStatusMsg.textContent = "Enter a valid http(s) Base URL.";
+      return;
+    }
+
+    // Request optional host permission ONLY for this specific custom endpoint origin
+    if (chrome.permissions?.request && originPattern) {
+      try {
+        const granted = await chrome.permissions.request({ origins: [originPattern] });
+        if (!granted) {
+          if (providerStatusMsg) providerStatusMsg.textContent = "Host permission declined.";
+          return;
+        }
+      } catch {
+        // Ignore in local preview mode
+      }
+    }
+
+    activeProvider = "openai-compat";
+    hasConfiguredKey = true;
+    await chrome.storage.local.set({
+      ttsProvider: "openai-compat",
+      customApiBaseUrl: baseUrl,
+      customApiKey: apiKey,
+      customModel: model,
+      customVoice: voice,
+      languageCode: "en-US",
+      voiceName: voice
+    });
+
+    const presetList = window.AudiblyVoices?.OPENAI_PRESET_VOICES || [];
+    const customList = presetList.some((v) => v.name === voice)
+      ? presetList
+      : [{ languageCode: "en-US", name: voice, gender: "", tier: "custom", provider: "openai-compat" }, ...presetList];
+    populatePopupVoices(customList, `en-US|${voice}`);
+    syncPopupVoiceOrb();
+    setConnectionState("connected");
+
+    if (providerStatusMsg) providerStatusMsg.textContent = "Saved!";
+    setTimeout(() => { if (providerStatusMsg) providerStatusMsg.textContent = ""; }, 1800);
+  });
+}
+
 function formatChars(num) {
   if (num >= 1_000_000) return `${(num / 1_000_000).toFixed(2)}M`;
   if (num >= 1_000) return `${(num / 1_000).toFixed(1)}K`;
@@ -227,14 +340,20 @@ function renderUsage(usage) {
   const month = getCurrentMonthKey();
   usageMonth.textContent = month;
 
+  const stdCap = effectiveLimits?.standardLimit || 4_000_000;
+  const neuralCap = effectiveLimits?.neuralLimit || 1_000_000;
+
+  if (stdLimitLabel) stdLimitLabel.textContent = `Standard (${formatChars(stdCap)}/mo)`;
+  if (neuralLimitLabel) neuralLimitLabel.textContent = `Neural2 / WaveNet / Chirp3 (${formatChars(neuralCap)}/mo)`;
+
   const std = usage && usage.month === month ? usage.standardChars : 0;
   const neural = usage && usage.month === month ? usage.neuralChars : 0;
 
-  stdUsageText.textContent = `${formatChars(std)} / 4.0M`;
-  stdUsageBar.style.width = `${Math.min(100, (std / 4_000_000) * 100)}%`;
+  stdUsageText.textContent = `${formatChars(std)} / ${formatChars(stdCap)}`;
+  stdUsageBar.style.width = `${Math.min(100, (std / stdCap) * 100)}%`;
 
-  neuralUsageText.textContent = `${formatChars(neural)} / 1.0M`;
-  neuralUsageBar.style.width = `${Math.min(100, (neural / 1_000_000) * 100)}%`;
+  neuralUsageText.textContent = `${formatChars(neural)} / ${formatChars(neuralCap)}`;
+  neuralUsageBar.style.width = `${Math.min(100, (neural / neuralCap) * 100)}%`;
 }
 
 function applyVoiceAccentColors() {
@@ -1050,20 +1169,22 @@ polishReadBtn.addEventListener("click", async () => {
 // --- Custom 2-Column Visual Voice Picker Grid ---
 let pickerObserver = null;
 
-function shortVoiceTierTag(voiceName) {
+function shortVoiceTierTag(voiceName, voiceObj = null) {
+  if (voiceObj?.provider === "openai-compat" || activeProvider === "openai-compat") return "OpenAPI";
   const lower = (voiceName || "").toLowerCase();
-  if (lower.includes("chirp3-hd") || lower.includes("chirp")) return "Chirp3 HD";
+  if (lower.includes("chirp3-hd") || /-chirp\d*-hd-/.test(lower) || lower.includes("chirp")) return "Chirp3 HD";
   if (lower.includes("neural2")) return "Neural2";
   if (lower.includes("wavenet")) return "WaveNet";
   return "Standard";
 }
 
-function formatCleanVoiceName(voiceName) {
+function formatCleanVoiceName(voiceName, gender = "") {
+  if (window.AudiblyVoices?.formatCleanDisplayName) {
+    return window.AudiblyVoices.formatCleanDisplayName(voiceName, gender);
+  }
   if (!voiceName) return "";
-  // e.g. "en-US-Chirp3-HD-Zephyr" -> "Zephyr"
-  const chirpMatch = voiceName.match(/Chirp3-HD-(.+)$/i);
+  const chirpMatch = voiceName.match(/Chirp\d*-HD-(.+)$/i);
   if (chirpMatch) return chirpMatch[1];
-  // e.g. "en-US-Standard-A" -> "Voice A", "en-GB-Neural2-F" -> "Voice F"
   const letterMatch = voiceName.match(/-(Standard|Wavenet|Neural2)-([A-Z0-9]+)$/i);
   if (letterMatch) return `Voice ${letterMatch[2]}`;
   return voiceName.replace(/^en-[A-Z]{2}-/, "");
@@ -1201,7 +1322,7 @@ function renderVoicePickerGrid() {
     meta.className = "picker-row-meta";
     const nameEl = document.createElement("div");
     nameEl.className = "picker-row-name";
-    nameEl.textContent = formatCleanVoiceName(v.name);
+    nameEl.textContent = formatCleanVoiceName(v.name, v.gender || v.ssmlGender || "");
     nameEl.title = v.name;
 
     const subEl = document.createElement("div");
@@ -1213,7 +1334,7 @@ function renderVoicePickerGrid() {
     regionText.textContent = genderLabel ? `${regionCode} · ${genderLabel}` : regionCode;
     const tierTag = document.createElement("span");
     tierTag.className = "picker-tier-tag";
-    tierTag.textContent = shortVoiceTierTag(v.name);
+    tierTag.textContent = shortVoiceTierTag(v.name, v);
     subEl.appendChild(regionText);
     subEl.appendChild(tierTag);
 
@@ -1512,11 +1633,17 @@ chrome.runtime.onMessage.addListener((msg) => {
 async function init() {
   const data = await chrome.storage.local.get([
     "apiKey",
+    "ttsProvider",
+    "customApiBaseUrl",
+    "customApiKey",
+    "customModel",
+    "customVoice",
     "languageCode",
     "voiceName",
     "speakingRate",
     "pitch",
     "usage",
+    "freeTierLimits",
     "freeTierGuard",
     "autoSendContextMenu",
     "autoPolishBeforeRead",
@@ -1530,6 +1657,18 @@ async function init() {
   applyTheme(theme);
   darkThemeToggle.checked = theme === "dark";
 
+  activeProvider = data.ttsProvider === "openai-compat" ? "openai-compat" : "google";
+  if (providerSelect) providerSelect.value = activeProvider;
+  if (customProviderFields) customProviderFields.classList.toggle("hidden", activeProvider !== "openai-compat");
+  if (customBaseUrlInput) customBaseUrlInput.value = data.customApiBaseUrl || "https://api.openai.com/v1";
+  if (customApiKeyInput) customApiKeyInput.value = data.customApiKey || "";
+  if (customModelInput) customModelInput.value = data.customModel || "tts-1";
+  if (customVoiceInput) customVoiceInput.value = data.customVoice || "nova";
+
+  if (data.freeTierLimits && Number(data.freeTierLimits.standardLimit) > 0) {
+    effectiveLimits = data.freeTierLimits;
+  }
+
   const pitch = Number(data.pitch) || 0;
   pitchSlider.value = String(pitch);
   pitchValue.textContent = `${pitch > 0 ? "+" : ""}${pitch.toFixed(1)} st`;
@@ -1538,7 +1677,9 @@ async function init() {
   showOverlayToggle.checked = data.showOverlay !== false;
   dimOverlayToggle.checked = data.dimOverlayOnBrowse !== false;
 
-  hasConfiguredKey = Boolean(data.apiKey);
+  hasConfiguredKey = activeProvider === "openai-compat"
+    ? Boolean((data.customApiBaseUrl || "").trim())
+    : Boolean(data.apiKey);
   if (!hasConfiguredKey) {
     unconfiguredView.classList.remove("hidden");
     configuredView.classList.add("hidden");
@@ -1549,13 +1690,23 @@ async function init() {
   configuredView.classList.remove("hidden");
 
   const lang = data.languageCode || "en-US";
-  const voice = data.voiceName || "en-US-Standard-C";
+  const voice = activeProvider === "openai-compat"
+    ? (data.customVoice || data.voiceName || "nova")
+    : (data.voiceName || "en-US-Standard-C");
   const val = `${lang}|${voice}`;
   if (window.AudiblyVoices) {
-    const list = Array.isArray(data.cachedFreeVoices) && data.cachedFreeVoices.length > 0
-      ? data.cachedFreeVoices
-      : window.AudiblyVoices.BUILTIN_FREE_VOICES;
-    populatePopupVoices(list, val);
+    if (activeProvider === "openai-compat") {
+      const presets = window.AudiblyVoices.OPENAI_PRESET_VOICES || [];
+      const list = presets.some((v) => v.name === voice)
+        ? presets
+        : [{ languageCode: "en-US", name: voice, gender: "", tier: "custom", provider: "openai-compat" }, ...presets];
+      populatePopupVoices(list, val);
+    } else {
+      const list = Array.isArray(data.cachedFreeVoices) && data.cachedFreeVoices.length > 0
+        ? data.cachedFreeVoices
+        : window.AudiblyVoices.BUILTIN_FREE_VOICES;
+      populatePopupVoices(list, val);
+    }
   } else {
     selectedVoiceVal = val;
     updateSelectedVoiceLabel();
@@ -1577,6 +1728,26 @@ async function init() {
   const res = await chrome.runtime.sendMessage({ type: "GET_STATE" });
   if (res?.state) {
     renderPlaybackState(res.state);
+  }
+
+  // Quietly refresh adaptive free-tier limits & Google live voices once per 24h in background
+  if (chrome.runtime.id) {
+    chrome.runtime.sendMessage({ type: "SYNC_FREE_TIER_LIMITS" }).then((lres) => {
+      if (lres?.limits) {
+        effectiveLimits = lres.limits;
+        renderUsage(data.usage);
+      }
+    }).catch(() => {});
+
+    if (activeProvider === "google") {
+      chrome.runtime.sendMessage({ type: "SYNC_VOICES" }).then((vres) => {
+        if (vres?.ok && Array.isArray(vres.voices) && !vres.fromCache) {
+          const nextVoice = vres.migratedTo || voice;
+          populatePopupVoices(vres.voices, `${lang}|${nextVoice}`);
+          syncPopupVoiceOrb();
+        }
+      }).catch(() => {});
+    }
   }
 }
 

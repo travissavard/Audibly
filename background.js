@@ -2,6 +2,11 @@ importScripts("assisted-setup.js");
 
 const DEFAULT_SETTINGS = {
   apiKey: "",
+  ttsProvider: "google", // "google" | "openai-compat"
+  customApiBaseUrl: "https://api.openai.com/v1",
+  customApiKey: "",
+  customModel: "tts-1",
+  customVoice: "nova",
   voiceName: "en-US-Standard-C",
   languageCode: "en-US",
   speakingRate: 1.0,
@@ -14,23 +19,87 @@ const DEFAULT_SETTINGS = {
   theme: "light" // light | dark
 };
 
-// Free monthly limits & post-free-tier pay-as-you-go rates (as of Dec 2026)
-const FREE_TIER_LIMITS = {
-  standard: 4_000_000,
-  neural: 1_000_000
-};
-const OVERAGE_RATE_PER_MILLION = {
-  standard: 4.0,
-  neural: 16.0
+// Remote adaptive free-tier limits config (checked at most once per 24h; safe built-in defaults if offline)
+const FREE_TIER_LIMITS_URL = "https://raw.githubusercontent.com/travissavard/Audibly/main/free-tier-limits.json";
+const SYNC_TTL_MS = 24 * 60 * 60 * 1000;
+
+const DEFAULT_FREE_TIER_CONFIG = {
+  standardLimit: 4_000_000,
+  neuralLimit: 1_000_000,
+  safeCapRatio: 0.95,
+  standardRatePerMillion: 4.0,
+  neuralRatePerMillion: 16.0,
+  updated: "2026-12-06"
 };
 
-// Stop at 95% of Google Cloud TTS's free monthly limits when Free-Tier Guard is enabled
-const FREE_TIER_SAFE_CAPS = {
-  standard: 3_800_000, // 95% of 4,000,000 free Standard chars/month
-  neural: 950_000      // 95% of 1,000,000 free Neural2/WaveNet chars/month
-};
+async function getEffectiveFreeTierConfig() {
+  const { freeTierLimits } = await chrome.storage.local.get("freeTierLimits");
+  if (freeTierLimits && Number(freeTierLimits.standardLimit) > 0 && Number(freeTierLimits.neuralLimit) > 0) {
+    return {
+      standardLimit: Number(freeTierLimits.standardLimit),
+      neuralLimit: Number(freeTierLimits.neuralLimit),
+      safeCapRatio: Number(freeTierLimits.safeCapRatio) || 0.95,
+      standardRatePerMillion: Number(freeTierLimits.standardRatePerMillion) || 4.0,
+      neuralRatePerMillion: Number(freeTierLimits.neuralRatePerMillion) || 16.0,
+      updated: freeTierLimits.updated || DEFAULT_FREE_TIER_CONFIG.updated
+    };
+  }
+  return DEFAULT_FREE_TIER_CONFIG;
+}
+
+async function syncFreeTierLimits(force = false) {
+  try {
+    const { freeTierLimitsSyncedAt } = await chrome.storage.local.get("freeTierLimitsSyncedAt");
+    if (!force && freeTierLimitsSyncedAt && (Date.now() - freeTierLimitsSyncedAt) < SYNC_TTL_MS) {
+      return await getEffectiveFreeTierConfig();
+    }
+    const res = await fetch(FREE_TIER_LIMITS_URL, { cache: "no-store" });
+    if (!res.ok) return await getEffectiveFreeTierConfig();
+    const json = await res.json();
+    const g = json?.google;
+    if (g && Number(g.standardLimit) > 0 && Number(g.neuralLimit) > 0) {
+      const normalized = {
+        standardLimit: Number(g.standardLimit),
+        neuralLimit: Number(g.neuralLimit),
+        safeCapRatio: Math.min(0.99, Math.max(0.5, Number(g.safeCapRatio) || 0.95)),
+        standardRatePerMillion: Number(g.standardRatePerMillion) || 4.0,
+        neuralRatePerMillion: Number(g.neuralRatePerMillion) || 16.0,
+        updated: json.updated || DEFAULT_FREE_TIER_CONFIG.updated
+      };
+      await chrome.storage.local.set({
+        freeTierLimits: normalized,
+        freeTierLimitsSyncedAt: Date.now()
+      });
+      return normalized;
+    }
+  } catch {
+    // Offline or blocked: fall back silently to built-in defaults
+  }
+  return await getEffectiveFreeTierConfig();
+}
+
+function formatShortCap(num) {
+  if (num >= 1_000_000) return `${(num / 1_000_000).toFixed(num % 1_000_000 === 0 ? 0 : 1)}M`;
+  if (num >= 1_000) return `${Math.round(num / 1_000)}K`;
+  return String(num);
+}
 
 async function computeSelectionCost(charCount, settings) {
+  if (settings.ttsProvider === "openai-compat") {
+    return {
+      tierLabel: `OpenAI-Compatible (${settings.customModel || "tts-1"})`,
+      chars: charCount,
+      tokens: Math.max(1, Math.round(charCount / 4)),
+      pctOfMonthly: 0,
+      remainingBefore: 0,
+      remainingAfter: 0,
+      limit: 0,
+      used: 0,
+      estimatedUsd: 0
+    };
+  }
+
+  const cfg = await getEffectiveFreeTierConfig();
   const month = getCurrentMonthKey();
   const { usage } = await chrome.storage.local.get("usage");
   const current = usage && usage.month === month
@@ -38,18 +107,21 @@ async function computeSelectionCost(charCount, settings) {
     : { month, standardChars: 0, neuralChars: 0 };
 
   const tier = getVoiceTier(settings.voiceName);
-  const limit = FREE_TIER_LIMITS[tier];
+  const limit = tier === "standard" ? cfg.standardLimit : cfg.neuralLimit;
+  const rate = tier === "standard" ? cfg.standardRatePerMillion : cfg.neuralRatePerMillion;
   const used = tier === "standard" ? current.standardChars : current.neuralChars;
   const remainingBefore = Math.max(0, limit - used);
   const remainingAfter = Math.max(0, limit - (used + charCount));
   const pctOfMonthly = (charCount / limit) * 100;
   const overageChars = Math.max(0, (used + charCount) - limit);
   const estimatedUsd = overageChars > 0
-    ? (overageChars / 1_000_000) * OVERAGE_RATE_PER_MILLION[tier]
+    ? (overageChars / 1_000_000) * rate
     : 0;
 
   return {
-    tierLabel: tier === "standard" ? "Standard (4M/mo)" : "Neural2/WaveNet (1M/mo)",
+    tierLabel: tier === "standard"
+      ? `Standard (${formatShortCap(cfg.standardLimit)}/mo)`
+      : `Neural2/WaveNet/Chirp3 (${formatShortCap(cfg.neuralLimit)}/mo)`,
     chars: charCount,
     tokens: Math.max(1, Math.round(charCount / 4)),
     pctOfMonthly,
@@ -338,7 +410,8 @@ function formatGoogleApiError(status, body) {
 }
 
 async function checkFreeTierGuard(charCount, settings) {
-  if (!settings.freeTierGuard) return;
+  if (!settings.freeTierGuard || settings.ttsProvider === "openai-compat") return;
+  const cfg = await getEffectiveFreeTierConfig();
   const month = getCurrentMonthKey();
   const { usage } = await chrome.storage.local.get("usage");
   const current = usage && usage.month === month
@@ -347,17 +420,82 @@ async function checkFreeTierGuard(charCount, settings) {
 
   const tier = getVoiceTier(settings.voiceName);
   const used = tier === "standard" ? current.standardChars : current.neuralChars;
-  const cap = FREE_TIER_SAFE_CAPS[tier];
+  const limit = tier === "standard" ? cfg.standardLimit : cfg.neuralLimit;
+  const cap = Math.floor(limit * cfg.safeCapRatio);
 
   if (used + charCount > cap) {
-    const tierLabel = tier === "standard" ? "Standard (4M/mo)" : "Neural2/WaveNet (1M/mo)";
+    const tierLabel = tier === "standard"
+      ? `Standard (${formatShortCap(cfg.standardLimit)}/mo)`
+      : `Neural2/WaveNet/Chirp3 (${formatShortCap(cfg.neuralLimit)}/mo)`;
     throw new Error(
       `Free-Tier Guard stopped this request to prevent paid charges: you are near the monthly free limit for ${tierLabel} voices. Switch voice tier or wait until next month.`
     );
   }
 }
 
+async function blobToBase64Audio(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      const dataUrl = String(reader.result || "");
+      const idx = dataUrl.indexOf(",");
+      if (idx === -1) {
+        reject(new Error("Could not encode audio stream."));
+        return;
+      }
+      resolve(dataUrl.slice(idx + 1));
+    };
+    reader.onerror = () => reject(new Error("Failed reading audio blob."));
+    reader.readAsDataURL(blob);
+  });
+}
+
+async function synthesizeOpenAICompatChunk(text, settings) {
+  const base = (settings.customApiBaseUrl || "https://api.openai.com/v1").trim().replace(/\/+$/, "");
+  const endpoint = base.endsWith("/audio/speech") ? base : `${base}/audio/speech`;
+  const headers = { "Content-Type": "application/json" };
+  const key = (settings.customApiKey || "").trim();
+  if (key) {
+    headers.Authorization = `Bearer ${key}`;
+  }
+
+  const speed = Math.min(4.0, Math.max(0.25, Number(settings.speakingRate) || 1.0));
+  const response = await fetch(endpoint, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({
+      model: (settings.customModel || "tts-1").trim(),
+      input: text,
+      voice: (settings.voiceName || settings.customVoice || "nova").trim(),
+      response_format: "mp3",
+      speed
+    })
+  });
+
+  if (!response.ok) {
+    let errDetail = `HTTP ${response.status}`;
+    try {
+      const errJson = await response.json();
+      errDetail = errJson?.error?.message || errJson?.detail || errDetail;
+    } catch {
+      const errText = await response.text().catch(() => "");
+      if (errText) errDetail = errText.slice(0, 160);
+    }
+    throw new Error(`OpenAI-compatible TTS error: ${errDetail}`);
+  }
+
+  const blob = await response.blob();
+  if (!blob || blob.size === 0) {
+    throw new Error("TTS endpoint returned empty audio.");
+  }
+  return await blobToBase64Audio(blob);
+}
+
 async function synthesizeChunk(text, settings) {
+  if (settings.ttsProvider === "openai-compat") {
+    return await synthesizeOpenAICompatChunk(text, settings);
+  }
+
   await checkFreeTierGuard(text.length, settings);
   const url = `${TTS_BASE_URL}/text:synthesize?key=${encodeURIComponent(settings.apiKey.trim())}`;
   const response = await fetch(url, {
@@ -387,6 +525,76 @@ async function synthesizeChunk(text, settings) {
 
   await recordUsage(text.length, settings.voiceName);
   return data.audioContent;
+}
+
+function classifyLiveGoogleVoiceTier(voiceName) {
+  const lower = (voiceName || "").toLowerCase();
+  if (lower.includes("-standard-")) return "standard";
+  if (lower.includes("-wavenet-") || lower.includes("-neural2-") || /-chirp\d*-hd-/.test(lower) || lower.includes("-chirp")) {
+    return "neural";
+  }
+  return null;
+}
+
+async function syncLiveGoogleVoices(force = false) {
+  const settings = await getSettings();
+  const key = (settings.apiKey || "").trim();
+  if (!key) return { ok: false, error: "No API key configured." };
+
+  const { cachedFreeVoices, voicesSyncedAt } = await chrome.storage.local.get(["cachedFreeVoices", "voicesSyncedAt"]);
+  if (!force && Array.isArray(cachedFreeVoices) && cachedFreeVoices.length > 0 && voicesSyncedAt && (Date.now() - voicesSyncedAt) < SYNC_TTL_MS) {
+    return { ok: true, voices: cachedFreeVoices, fromCache: true };
+  }
+
+  const check = await validateApiKey(key);
+  if (!check.ok || !Array.isArray(check.voices)) {
+    return { ok: false, error: check.error || "Failed to fetch live voices." };
+  }
+
+  const liveMap = new Map();
+  for (const v of check.voices) {
+    const tier = classifyLiveGoogleVoiceTier(v.name);
+    if (!tier) continue;
+    const langs = Array.isArray(v.languageCodes) && v.languageCodes.length > 0
+      ? v.languageCodes
+      : [v.name.split("-").slice(0, 2).join("-")];
+    const primaryLang = langs[0];
+    if (!/^en-/i.test(primaryLang)) continue;
+    const gender = v.ssmlGender
+      ? v.ssmlGender.charAt(0).toUpperCase() + v.ssmlGender.slice(1).toLowerCase()
+      : "";
+    liveMap.set(v.name, {
+      languageCode: primaryLang,
+      name: v.name,
+      gender,
+      tier
+    });
+  }
+
+  if (liveMap.size === 0) {
+    return { ok: false, error: "No English free-tier voices returned by Google." };
+  }
+
+  const liveVoices = Array.from(liveMap.values()).sort((a, b) => a.name.localeCompare(b.name));
+  const updates = {
+    cachedFreeVoices: liveVoices,
+    voicesSyncedAt: Date.now()
+  };
+
+  // If the user's saved voice was retired/removed by Google, gracefully migrate to a valid live voice
+  if (settings.ttsProvider !== "openai-compat" && !liveMap.has(settings.voiceName)) {
+    const replacement =
+      liveVoices.find((v) => v.languageCode === settings.languageCode && v.tier === getVoiceTier(settings.voiceName)) ||
+      liveVoices.find((v) => v.languageCode === settings.languageCode) ||
+      liveVoices[0];
+    if (replacement) {
+      updates.languageCode = replacement.languageCode;
+      updates.voiceName = replacement.name;
+    }
+  }
+
+  await chrome.storage.local.set(updates);
+  return { ok: true, voices: liveVoices, migratedTo: updates.voiceName || null };
 }
 
 async function validateApiKey(apiKey) {
@@ -479,9 +687,13 @@ async function playCurrentChunk(sessionId) {
 
 async function startReading(text, voiceOverride = null, tabId = null, skipAutoPolish = false, isSample = false) {
   const settings = await getSettings();
-  if (!settings.apiKey.trim()) {
+  const isCustomProvider = settings.ttsProvider === "openai-compat";
+  if (!isCustomProvider && !settings.apiKey.trim()) {
     chrome.tabs.create({ url: chrome.runtime.getURL("setup.html?notice=missing_key") });
     return { ok: false, error: "API key not set. Opening setup guide." };
+  }
+  if (isCustomProvider && !(settings.customApiBaseUrl || "").trim()) {
+    return { ok: false, error: "Custom OpenAI-compatible Base URL is not set in Settings." };
   }
 
   let effectiveText = text || "";
@@ -902,6 +1114,16 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
 
   if (msg?.type === "VALIDATE_KEY") {
     validateApiKey(msg.apiKey).then((res) => sendResponse(res));
+    return true;
+  }
+
+  if (msg?.type === "SYNC_VOICES") {
+    syncLiveGoogleVoices(Boolean(msg.force)).then((res) => sendResponse(res));
+    return true;
+  }
+
+  if (msg?.type === "SYNC_FREE_TIER_LIMITS") {
+    syncFreeTierLimits(Boolean(msg.force)).then((limits) => sendResponse({ ok: true, limits }));
     return true;
   }
 

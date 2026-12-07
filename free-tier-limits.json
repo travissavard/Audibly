@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "updated": "2026-12-06",
+  "source": "https://cloud.google.com/text-to-speech/pricing",
+  "google": {
+    "standardLimit": 4000000,
+    "neuralLimit": 1000000,
+    "safeCapRatio": 0.95,
+    "standardRatePerMillion": 4.0,
+    "neuralRatePerMillion": 16.0
+  }
+}

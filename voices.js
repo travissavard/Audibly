@@ -99,12 +99,35 @@
     { languageCode: "en-US", name: "en-US-Chirp3-HD-Zephyr", gender: "Female", tier: "neural" }
   ];
 
+  const OPENAI_PRESET_VOICES = [
+    { languageCode: "en-US", name: "alloy", gender: "Female", tier: "custom", provider: "openai-compat" },
+    { languageCode: "en-US", name: "ash", gender: "Male", tier: "custom", provider: "openai-compat" },
+    { languageCode: "en-US", name: "ballad", gender: "Male", tier: "custom", provider: "openai-compat" },
+    { languageCode: "en-US", name: "coral", gender: "Female", tier: "custom", provider: "openai-compat" },
+    { languageCode: "en-US", name: "echo", gender: "Male", tier: "custom", provider: "openai-compat" },
+    { languageCode: "en-US", name: "fable", gender: "Male", tier: "custom", provider: "openai-compat" },
+    { languageCode: "en-US", name: "nova", gender: "Female", tier: "custom", provider: "openai-compat" },
+    { languageCode: "en-US", name: "onyx", gender: "Male", tier: "custom", provider: "openai-compat" },
+    { languageCode: "en-US", name: "sage", gender: "Female", tier: "custom", provider: "openai-compat" },
+    { languageCode: "en-US", name: "shimmer", gender: "Female", tier: "custom", provider: "openai-compat" },
+    { languageCode: "en-US", name: "verse", gender: "Male", tier: "custom", provider: "openai-compat" }
+  ];
+
+  const PROCEDURAL_FEMALE_NAMES = [
+    "Aria", "Lyra", "Nova", "Cleo", "Iris", "Mira", "Sora", "Luna", "Vega", "Nora",
+    "Wren", "Freya", "Cora", "Zara", "Talia", "Mila", "Elena", "Clara", "Rhea", "Sienna"
+  ];
+  const PROCEDURAL_MALE_NAMES = [
+    "Orion", "Atlas", "Milo", "Theo", "Rowan", "Soren", "Ezra", "Cyrus", "Julian", "Silas",
+    "Leo", "Arlo", "Dorian", "Nolan", "Ellis", "Felix", "Jasper", "Gideon", "Ronan", "Caleb"
+  ];
+
   function classifyVoiceCategory(voiceName) {
     const lower = (voiceName || "").toLowerCase();
     if (lower.includes("-standard-")) return "standard";
     if (lower.includes("-wavenet-")) return "wavenet";
     if (lower.includes("-neural2-")) return "neural2";
-    if (lower.includes("-chirp3-hd-")) return "chirp3";
+    if (/-chirp\d*-hd-/.test(lower) || lower.includes("-chirp")) return "chirp3";
     return null;
   }
 
@@ -112,6 +135,28 @@
     const cat = classifyVoiceCategory(voiceName);
     if (!cat) return null;
     return cat === "standard" ? "standard" : "neural";
+  }
+
+  function formatCleanDisplayName(voiceName, gender = "") {
+    if (!voiceName) return "";
+    // OpenAI / custom short voice IDs (e.g. "alloy", "af_heart")
+    if (!voiceName.includes("-") || /^[a-z]{2}_/.test(voiceName)) {
+      const cleaned = voiceName.replace(/^[a-z]{2}_/, "").replace(/[_-]+/g, " ").trim();
+      return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
+    }
+    // Named Google voices (e.g. "en-US-Chirp3-HD-Zephyr", future "en-US-Chirp4-HD-Nova")
+    const namedMatch = voiceName.match(/-(?:Chirp\d*-HD|Chirp\d*|Journey|Studio)-([A-Za-z][A-Za-z0-9]+)$/i);
+    if (namedMatch && namedMatch[1].length > 2) {
+      return namedMatch[1].charAt(0).toUpperCase() + namedMatch[1].slice(1);
+    }
+    // Lettered Google voices (e.g. "en-US-Standard-A", "en-GB-Neural2-F")
+    const letterMatch = voiceName.match(/-(Standard|Wavenet|Neural2)-([A-Z0-9]{1,2})$/i);
+    if (letterMatch) return `Voice ${letterMatch[2].toUpperCase()}`;
+    // Deterministic procedural name for any newly added unknown Google voice naming pattern
+    const h = hashString(voiceName);
+    const isMale = /^male$/i.test(gender || "");
+    const pool = isMale ? PROCEDURAL_MALE_NAMES : PROCEDURAL_FEMALE_NAMES;
+    return pool[h % pool.length];
   }
 
   function formatRealVoiceLabel(voice) {
@@ -267,33 +312,53 @@
     return url;
   }
 
-  function mergeWithLiveVoices(apiVoices) {
-    const map = new Map();
-    for (const v of BUILTIN_FREE_VOICES) {
-      map.set(v.name, v);
+  // Authoritative sync with Google's live /v1/voices response:
+  // Adds newly released free-tier English voices (with procedural shapes/names) and
+  // removes any voices that Google has deprecated/retired.
+  function syncWithLiveVoices(apiVoices) {
+    if (!Array.isArray(apiVoices) || apiVoices.length === 0) {
+      return BUILTIN_FREE_VOICES.slice();
     }
-    if (Array.isArray(apiVoices)) {
-      for (const v of apiVoices) {
-        const tier = classifyFreeVoiceTier(v.name);
-        if (!tier) continue; // Exclude voices not on the free tier
-        const lang = Array.isArray(v.languageCodes) && v.languageCodes[0] ? v.languageCodes[0] : v.name.split("-").slice(0, 2).join("-");
-        map.set(v.name, {
-          languageCode: lang,
-          name: v.name,
-          gender: v.ssmlGender ? v.ssmlGender.charAt(0) + v.ssmlGender.slice(1).toLowerCase() : "",
-          tier
-        });
-      }
+    const map = new Map();
+    for (const v of apiVoices) {
+      const tier = classifyFreeVoiceTier(v.name);
+      if (!tier) continue;
+      const langs = Array.isArray(v.languageCodes) && v.languageCodes.length > 0
+        ? v.languageCodes
+        : [v.name.split("-").slice(0, 2).join("-")];
+      const primaryLang = langs[0];
+      // Keep English free-tier voices (en-*) so the catalog stays focused and clean
+      if (!/^en-/i.test(primaryLang)) continue;
+      const gender = v.ssmlGender
+        ? v.ssmlGender.charAt(0).toUpperCase() + v.ssmlGender.slice(1).toLowerCase()
+        : "";
+      map.set(v.name, {
+        languageCode: primaryLang,
+        name: v.name,
+        gender,
+        tier,
+        displayName: formatCleanDisplayName(v.name, gender)
+      });
+    }
+    if (map.size === 0) {
+      return BUILTIN_FREE_VOICES.slice();
     }
     return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name));
   }
 
+  function mergeWithLiveVoices(apiVoices) {
+    return syncWithLiveVoices(apiVoices);
+  }
+
   window.AudiblyVoices = {
     BUILTIN_FREE_VOICES,
+    OPENAI_PRESET_VOICES,
     classifyVoiceCategory,
     classifyFreeVoiceTier,
+    formatCleanDisplayName,
     formatRealVoiceLabel,
     getVoiceOrbDataUrl,
+    syncWithLiveVoices,
     mergeWithLiveVoices
   };
 })();
