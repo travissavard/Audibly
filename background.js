@@ -746,22 +746,6 @@ async function stopPlayback() {
   updateUIState();
 }
 
-async function playCurrentChunk(sessionId) {
-  if (sessionId !== playback.sessionId) return;
-
-  if (playback.chunkIndex >= playback.chunks.length) {
-    await stopPlayback();
-    return;
-  }
-
-  const chunk = playback.chunks[playback.chunkIndex];
-  playback.status = "loading";
-  playback.preview = playback.isSample
-    ? chunk
-    : (chunk.slice(0, 110) + (chunk.length > 110 ? "…" : ""));
-  playback.error = "";
-  updateUIState();
-
 async function validateOpenAIKey(apiKey, baseUrl = "https://api.openai.com/v1") {
   const base = (baseUrl || "https://api.openai.com/v1").trim().replace(/\/+$/, "");
   const key = (apiKey || "").trim();
@@ -827,6 +811,22 @@ async function syncLiveAmazonVoices(force = false) {
   await chrome.storage.local.set({ cachedAmazonVoices: results, amazonVoicesSyncedAt: Date.now() });
   return { ok: true, voices: results };
 }
+
+async function playCurrentChunk(sessionId) {
+  if (sessionId !== playback.sessionId) return;
+
+  if (playback.chunkIndex >= playback.chunks.length) {
+    await stopPlayback();
+    return;
+  }
+
+  const chunk = playback.chunks[playback.chunkIndex];
+  playback.status = "loading";
+  playback.preview = playback.isSample
+    ? chunk
+    : (chunk.slice(0, 110) + (chunk.length > 110 ? "…" : ""));
+  playback.error = "";
+  updateUIState();
 
   try {
     const settings = await getSettings();
