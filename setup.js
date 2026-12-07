@@ -1305,14 +1305,27 @@ async function initMultiProviderSetup() {
     btn.addEventListener("click", async () => {
       const txt = btn.dataset.copy || "";
       if (!txt) return;
+      let copied = false;
       try {
         await navigator.clipboard.writeText(txt);
-        const orig = btn.textContent;
-        btn.textContent = "Copied!";
-        setTimeout(() => { btn.textContent = orig; }, 1200);
+        copied = true;
       } catch {
-        // Ignore clipboard denial
+        try {
+          const ta = document.createElement("textarea");
+          ta.value = txt;
+          ta.style.position = "fixed";
+          ta.style.opacity = "0";
+          document.body.appendChild(ta);
+          ta.select();
+          copied = document.execCommand("copy");
+          ta.remove();
+        } catch {
+          copied = false;
+        }
       }
+      const orig = btn.textContent;
+      btn.textContent = copied ? "Copied!" : "Select & Copy";
+      setTimeout(() => { btn.textContent = orig; }, 1400);
     });
   });
 

@@ -17,6 +17,7 @@
 }
 
 body.theme-dark {
+  color-scheme: dark;
   --canvas: #161322;
   --surface: #211c33;
   --ink: #f4f1fb;
