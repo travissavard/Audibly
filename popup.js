@@ -1353,8 +1353,41 @@ function clearPickerOrbs() {
   }
 }
 
+function syncPickerFilterChrome() {
+  if (voiceSearchInput) {
+    const count = allPopupVoices.length;
+    if (activeProvider === "openai-compat") {
+      voiceSearchInput.placeholder = `Search ${count} OpenAI voices (e.g. Nova, Warm, Female)…`;
+    } else if (activeProvider === "amazon") {
+      voiceSearchInput.placeholder = `Search ${count} Amazon Polly voices (e.g. Ruth, Neural, UK)…`;
+    } else {
+      voiceSearchInput.placeholder = `Search ${count} Google voices (e.g. Neural2, GB, Female)…`;
+    }
+  }
+  if (voiceFilterPills) {
+    if (activeProvider === "openai-compat") {
+      voiceFilterPills.classList.add("hidden");
+    } else {
+      voiceFilterPills.classList.remove("hidden");
+      const wavenetPill = voiceFilterPills.querySelector('[data-filter="wavenet"]');
+      const neuralPill = voiceFilterPills.querySelector('[data-filter="neural2"]');
+      const chirpPill = voiceFilterPills.querySelector('[data-filter="chirp3"]');
+      if (activeProvider === "amazon") {
+        if (wavenetPill) wavenetPill.classList.add("hidden");
+        if (neuralPill) neuralPill.textContent = "Neural";
+        if (chirpPill) chirpPill.textContent = "Generative";
+      } else {
+        if (wavenetPill) wavenetPill.classList.remove("hidden");
+        if (neuralPill) neuralPill.textContent = "Neural2";
+        if (chirpPill) chirpPill.textContent = "Chirp3 HD";
+      }
+    }
+  }
+}
+
 function renderVoicePickerGrid() {
   if (!voicePickerList) return;
+  syncPickerFilterChrome();
   clearPickerOrbs();
   voicePickerList.innerHTML = "";
 
