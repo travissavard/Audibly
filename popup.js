@@ -32,6 +32,7 @@ const voicePickerPanel = document.getElementById("voicePickerPanel");
 const closeVoicePickerBtn = document.getElementById("closeVoicePickerBtn");
 const voiceSearchInput = document.getElementById("voiceSearchInput");
 const voiceFilterPills = document.getElementById("voiceFilterPills");
+const voiceGenderPills = document.getElementById("voiceGenderPills");
 const voicePickerList = document.getElementById("voicePickerList");
 const popupVoiceOrb = document.getElementById("popupVoiceOrb");
 const voiceOrbPlayBtn = document.getElementById("voiceOrbPlayBtn");
@@ -74,6 +75,7 @@ let allPopupVoices = [];
 let selectedVoiceVal = "en-US|en-US-Standard-C";
 let selectedVoiceGender = "FEMALE";
 let activePickerFilter = "all";
+let activeGenderFilter = "all";
 let hasConfiguredKey = false;
 let badgeProgressValue = 0;
 let badgeProgressHasRealData = false;
@@ -1140,6 +1142,14 @@ function renderVoicePickerGrid() {
         return false;
       }
     }
+    if (activeGenderFilter !== "all") {
+      const g = (v.gender || v.ssmlGender || "").toLowerCase();
+      if (activeGenderFilter === "neutral") {
+        if (g !== "neutral" && g !== "ssml_voice_gender_unspecified" && g !== "") return false;
+      } else if (g !== activeGenderFilter) {
+        return false;
+      }
+    }
     if (q) {
       const label = window.AudiblyVoices ? window.AudiblyVoices.formatRealVoiceLabel(v).toLowerCase() : nameLower;
       return nameLower.includes(q) || label.includes(q) || (v.languageCode || "").toLowerCase().includes(q) || (v.gender || "").toLowerCase().includes(q);
@@ -1316,6 +1326,18 @@ if (voiceFilterPills) {
     if (!btn) return;
     activePickerFilter = btn.dataset.filter || "all";
     for (const pill of voiceFilterPills.querySelectorAll(".picker-pill")) {
+      pill.classList.toggle("active", pill === btn);
+    }
+    renderVoicePickerGrid();
+  });
+}
+
+if (voiceGenderPills) {
+  voiceGenderPills.addEventListener("click", (e) => {
+    const btn = e.target.closest(".picker-pill");
+    if (!btn) return;
+    activeGenderFilter = btn.dataset.gender || "all";
+    for (const pill of voiceGenderPills.querySelectorAll(".picker-pill")) {
       pill.classList.toggle("active", pill === btn);
     }
     renderVoicePickerGrid();

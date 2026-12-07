@@ -201,7 +201,7 @@
 
       <div class="picker-search-wrap">
         <input id="voiceSearchInput" type="search" class="picker-search" placeholder="Search 86 voices (e.g. Neural2, GB, Female)…" autocomplete="off">
-        <div id="voiceFilterPills" class="picker-pills" role="group" aria-label="Filter voices">
+        <div id="voiceFilterPills" class="picker-pills" role="group" aria-label="Filter voices by region or tier">
           <button type="button" class="picker-pill active" data-filter="all">All</button>
           <button type="button" class="picker-pill" data-filter="en-US">US</button>
           <button type="button" class="picker-pill" data-filter="en-GB">GB</button>
@@ -210,9 +210,15 @@
           <button type="button" class="picker-pill" data-filter="standard">Standard</button>
           <button type="button" class="picker-pill" data-filter="wavenet">WaveNet</button>
           <button type="button" class="picker-pill" data-filter="neural2">Neural2</button>
-          <button type="button" class="picker-pill" data-filter="chirp3">Chirp 3</button>
+          <button type="button" class="picker-pill" data-filter="chirp3">Chirp3 HD</button>
         </div>
-        <div class="picker-hint">Hover any orb for 2s to preview · Click a row to select</div>
+        <div id="voiceGenderPills" class="picker-pills" role="group" aria-label="Filter voices by gender">
+          <button type="button" class="picker-pill active" data-gender="all">All Genders</button>
+          <button type="button" class="picker-pill" data-gender="male">Male</button>
+          <button type="button" class="picker-pill" data-gender="female">Female</button>
+          <button type="button" class="picker-pill" data-gender="neutral">Neutral</button>
+        </div>
+        <div class="picker-hint">Hover any orb for 2s to preview · Click a tile to select</div>
       </div>
 
       <div id="voicePickerList" class="picker-list" role="listbox" aria-label="Available voices"></div>
