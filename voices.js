@@ -100,17 +100,66 @@
   ];
 
   const OPENAI_PRESET_VOICES = [
-    { languageCode: "en-US", name: "alloy", gender: "Female", tier: "custom", provider: "openai-compat" },
-    { languageCode: "en-US", name: "ash", gender: "Male", tier: "custom", provider: "openai-compat" },
-    { languageCode: "en-US", name: "ballad", gender: "Male", tier: "custom", provider: "openai-compat" },
-    { languageCode: "en-US", name: "coral", gender: "Female", tier: "custom", provider: "openai-compat" },
-    { languageCode: "en-US", name: "echo", gender: "Male", tier: "custom", provider: "openai-compat" },
-    { languageCode: "en-US", name: "fable", gender: "Male", tier: "custom", provider: "openai-compat" },
-    { languageCode: "en-US", name: "nova", gender: "Female", tier: "custom", provider: "openai-compat" },
-    { languageCode: "en-US", name: "onyx", gender: "Male", tier: "custom", provider: "openai-compat" },
-    { languageCode: "en-US", name: "sage", gender: "Female", tier: "custom", provider: "openai-compat" },
-    { languageCode: "en-US", name: "shimmer", gender: "Female", tier: "custom", provider: "openai-compat" },
-    { languageCode: "en-US", name: "verse", gender: "Male", tier: "custom", provider: "openai-compat" }
+    { languageCode: "en-US", name: "alloy", gender: "Female", tier: "openai", provider: "openai-compat", desc: "Balanced & clear" },
+    { languageCode: "en-US", name: "ash", gender: "Male", tier: "openai", provider: "openai-compat", desc: "Warm & steady" },
+    { languageCode: "en-US", name: "ballad", gender: "Male", tier: "openai", provider: "openai-compat", desc: "Expressive storyteller" },
+    { languageCode: "en-US", name: "coral", gender: "Female", tier: "openai", provider: "openai-compat", desc: "Friendly & upbeat" },
+    { languageCode: "en-US", name: "echo", gender: "Male", tier: "openai", provider: "openai-compat", desc: "Smooth & crisp" },
+    { languageCode: "en-US", name: "fable", gender: "Male", tier: "openai", provider: "openai-compat", desc: "Warm British cadence" },
+    { languageCode: "en-US", name: "nova", gender: "Female", tier: "openai", provider: "openai-compat", desc: "Natural & conversational" },
+    { languageCode: "en-US", name: "onyx", gender: "Male", tier: "openai", provider: "openai-compat", desc: "Deep & authoritative" },
+    { languageCode: "en-US", name: "sage", gender: "Female", tier: "openai", provider: "openai-compat", desc: "Calm & thoughtful" },
+    { languageCode: "en-US", name: "shimmer", gender: "Female", tier: "openai", provider: "openai-compat", desc: "Bright & gentle" },
+    { languageCode: "en-US", name: "verse", gender: "Male", tier: "openai", provider: "openai-compat", desc: "Dynamic & engaging" }
+  ];
+
+  // Complete built-in Amazon Polly English catalog (Generative, Neural & Standard engines)
+  const AMAZON_POLLY_VOICES = [
+    // Generative (most lifelike, 100K free/mo first 12 mos)
+    { languageCode: "en-US", name: "polly:generative:Ruth", voiceId: "Ruth", engine: "generative", gender: "Female", tier: "generative", provider: "amazon" },
+    { languageCode: "en-US", name: "polly:generative:Matthew", voiceId: "Matthew", engine: "generative", gender: "Male", tier: "generative", provider: "amazon" },
+    { languageCode: "en-US", name: "polly:generative:Danielle", voiceId: "Danielle", engine: "generative", gender: "Female", tier: "generative", provider: "amazon" },
+    { languageCode: "en-US", name: "polly:generative:Joanna", voiceId: "Joanna", engine: "generative", gender: "Female", tier: "generative", provider: "amazon" },
+    { languageCode: "en-US", name: "polly:generative:Stephen", voiceId: "Stephen", engine: "generative", gender: "Male", tier: "generative", provider: "amazon" },
+    { languageCode: "en-GB", name: "polly:generative:Amy", voiceId: "Amy", engine: "generative", gender: "Female", tier: "generative", provider: "amazon" },
+    { languageCode: "en-AU", name: "polly:generative:Olivia", voiceId: "Olivia", engine: "generative", gender: "Female", tier: "generative", provider: "amazon" },
+    { languageCode: "en-IN", name: "polly:generative:Kajal", voiceId: "Kajal", engine: "generative", gender: "Female", tier: "generative", provider: "amazon" },
+
+    // Neural (1M chars/mo free first 12 mos)
+    { languageCode: "en-US", name: "polly:neural:Joanna", voiceId: "Joanna", engine: "neural", gender: "Female", tier: "neural", provider: "amazon" },
+    { languageCode: "en-US", name: "polly:neural:Matthew", voiceId: "Matthew", engine: "neural", gender: "Male", tier: "neural", provider: "amazon" },
+    { languageCode: "en-US", name: "polly:neural:Ruth", voiceId: "Ruth", engine: "neural", gender: "Female", tier: "neural", provider: "amazon" },
+    { languageCode: "en-US", name: "polly:neural:Stephen", voiceId: "Stephen", engine: "neural", gender: "Male", tier: "neural", provider: "amazon" },
+    { languageCode: "en-US", name: "polly:neural:Danielle", voiceId: "Danielle", engine: "neural", gender: "Female", tier: "neural", provider: "amazon" },
+    { languageCode: "en-US", name: "polly:neural:Gregory", voiceId: "Gregory", engine: "neural", gender: "Male", tier: "neural", provider: "amazon" },
+    { languageCode: "en-US", name: "polly:neural:Salli", voiceId: "Salli", engine: "neural", gender: "Female", tier: "neural", provider: "amazon" },
+    { languageCode: "en-US", name: "polly:neural:Joey", voiceId: "Joey", engine: "neural", gender: "Male", tier: "neural", provider: "amazon" },
+    { languageCode: "en-US", name: "polly:neural:Kendra", voiceId: "Kendra", engine: "neural", gender: "Female", tier: "neural", provider: "amazon" },
+    { languageCode: "en-US", name: "polly:neural:Kimberly", voiceId: "Kimberly", engine: "neural", gender: "Female", tier: "neural", provider: "amazon" },
+    { languageCode: "en-US", name: "polly:neural:Ivy", voiceId: "Ivy", engine: "neural", gender: "Female", tier: "neural", provider: "amazon" },
+    { languageCode: "en-US", name: "polly:neural:Justin", voiceId: "Justin", engine: "neural", gender: "Male", tier: "neural", provider: "amazon" },
+    { languageCode: "en-US", name: "polly:neural:Kevin", voiceId: "Kevin", engine: "neural", gender: "Male", tier: "neural", provider: "amazon" },
+    { languageCode: "en-GB", name: "polly:neural:Amy", voiceId: "Amy", engine: "neural", gender: "Female", tier: "neural", provider: "amazon" },
+    { languageCode: "en-GB", name: "polly:neural:Emma", voiceId: "Emma", engine: "neural", gender: "Female", tier: "neural", provider: "amazon" },
+    { languageCode: "en-GB", name: "polly:neural:Brian", voiceId: "Brian", engine: "neural", gender: "Male", tier: "neural", provider: "amazon" },
+    { languageCode: "en-GB", name: "polly:neural:Arthur", voiceId: "Arthur", engine: "neural", gender: "Male", tier: "neural", provider: "amazon" },
+    { languageCode: "en-AU", name: "polly:neural:Olivia", voiceId: "Olivia", engine: "neural", gender: "Female", tier: "neural", provider: "amazon" },
+    { languageCode: "en-IN", name: "polly:neural:Kajal", voiceId: "Kajal", engine: "neural", gender: "Female", tier: "neural", provider: "amazon" },
+    { languageCode: "en-NZ", name: "polly:neural:Aria", voiceId: "Aria", engine: "neural", gender: "Female", tier: "neural", provider: "amazon" },
+    { languageCode: "en-ZA", name: "polly:neural:Ayanda", voiceId: "Ayanda", engine: "neural", gender: "Female", tier: "neural", provider: "amazon" },
+    { languageCode: "en-IE", name: "polly:neural:Niamh", voiceId: "Niamh", engine: "neural", gender: "Female", tier: "neural", provider: "amazon" },
+
+    // Standard (5M chars/mo free first 12 mos)
+    { languageCode: "en-US", name: "polly:standard:Joanna", voiceId: "Joanna", engine: "standard", gender: "Female", tier: "standard", provider: "amazon" },
+    { languageCode: "en-US", name: "polly:standard:Matthew", voiceId: "Matthew", engine: "standard", gender: "Male", tier: "standard", provider: "amazon" },
+    { languageCode: "en-US", name: "polly:standard:Salli", voiceId: "Salli", engine: "standard", gender: "Female", tier: "standard", provider: "amazon" },
+    { languageCode: "en-US", name: "polly:standard:Joey", voiceId: "Joey", engine: "standard", gender: "Male", tier: "standard", provider: "amazon" },
+    { languageCode: "en-GB", name: "polly:standard:Amy", voiceId: "Amy", engine: "standard", gender: "Female", tier: "standard", provider: "amazon" },
+    { languageCode: "en-GB", name: "polly:standard:Brian", voiceId: "Brian", engine: "standard", gender: "Male", tier: "standard", provider: "amazon" },
+    { languageCode: "en-AU", name: "polly:standard:Nicole", voiceId: "Nicole", engine: "standard", gender: "Female", tier: "standard", provider: "amazon" },
+    { languageCode: "en-AU", name: "polly:standard:Russell", voiceId: "Russell", engine: "standard", gender: "Male", tier: "standard", provider: "amazon" },
+    { languageCode: "en-IN", name: "polly:standard:Aditi", voiceId: "Aditi", engine: "standard", gender: "Female", tier: "standard", provider: "amazon" },
+    { languageCode: "en-IN", name: "polly:standard:Raveena", voiceId: "Raveena", engine: "standard", gender: "Female", tier: "standard", provider: "amazon" }
   ];
 
   const PROCEDURAL_FEMALE_NAMES = [
@@ -139,6 +188,11 @@
 
   function formatCleanDisplayName(voiceName, gender = "") {
     if (!voiceName) return "";
+    // Amazon Polly spec: "polly:neural:Joanna" -> "Joanna"
+    if (voiceName.startsWith("polly:")) {
+      const parts = voiceName.split(":");
+      return parts[2] || voiceName;
+    }
     // OpenAI / custom short voice IDs (e.g. "alloy", "af_heart")
     if (!voiceName.includes("-") || /^[a-z]{2}_/.test(voiceName)) {
       const cleaned = voiceName.replace(/^[a-z]{2}_/, "").replace(/[_-]+/g, " ").trim();
@@ -160,6 +214,18 @@
   }
 
   function formatRealVoiceLabel(voice) {
+    if (voice.provider === "amazon" || (voice.name && voice.name.startsWith("polly:"))) {
+      const parts = (voice.name || "").split(":");
+      const eng = parts[1] ? parts[1].charAt(0).toUpperCase() + parts[1].slice(1) : "Neural";
+      const vid = parts[2] || voice.voiceId || voice.name;
+      const g = voice.gender ? ` (${voice.gender})` : "";
+      return `${vid} — ${eng}${g}`;
+    }
+    if (voice.provider === "openai-compat") {
+      const nice = formatCleanDisplayName(voice.name, voice.gender);
+      const g = voice.gender ? ` (${voice.gender})` : "";
+      return `${nice} — OpenAI${g}`;
+    }
     const gender = voice.gender || voice.ssmlGender || "";
     const niceGender = gender ? gender.charAt(0).toUpperCase() + gender.slice(1).toLowerCase() : "";
     return niceGender ? `${voice.name} (${niceGender})` : voice.name;
@@ -350,15 +416,45 @@
     return syncWithLiveVoices(apiVoices);
   }
 
+  function syncAmazonPollyVoices(apiVoices) {
+    if (!Array.isArray(apiVoices) || apiVoices.length === 0) {
+      return AMAZON_POLLY_VOICES.slice();
+    }
+    const results = [];
+    for (const v of apiVoices) {
+      const lang = v.LanguageCode || "";
+      if (!/^en-/i.test(lang)) continue;
+      const engines = Array.isArray(v.SupportedEngines) ? v.SupportedEngines : ["standard"];
+      const gender = v.Gender || "";
+      for (const eng of ["generative", "neural", "standard"]) {
+        if (!engines.includes(eng)) continue;
+        results.push({
+          languageCode: lang,
+          name: `polly:${eng}:${v.Id}`,
+          voiceId: v.Id,
+          engine: eng,
+          gender,
+          tier: eng,
+          provider: "amazon",
+          displayName: v.Name || v.Id
+        });
+      }
+    }
+    if (results.length === 0) return AMAZON_POLLY_VOICES.slice();
+    return results.sort((a, b) => a.voiceId.localeCompare(b.voiceId) || a.engine.localeCompare(b.engine));
+  }
+
   window.AudiblyVoices = {
     BUILTIN_FREE_VOICES,
     OPENAI_PRESET_VOICES,
+    AMAZON_POLLY_VOICES,
     classifyVoiceCategory,
     classifyFreeVoiceTier,
     formatCleanDisplayName,
     formatRealVoiceLabel,
     getVoiceOrbDataUrl,
     syncWithLiveVoices,
+    syncAmazonPollyVoices,
     mergeWithLiveVoices
   };
 })();

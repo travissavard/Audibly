@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Audibly — Google Cloud TTS Setup</title>
+  <title>Audibly — Voice Provider Setup Guide</title>
   <link rel="stylesheet" href="setup.css">
 </head>
 <body>
@@ -13,7 +13,7 @@
         <img src="assets/brand/audibly.svg" alt="Audibly icon" class="logo">
         <div class="brand-text">
           <h1>Audibly Setup Guide</h1>
-          <p class="subtitle">Connect your own Google Cloud Text-to-Speech API key to use Google's free monthly tier directly in Chrome.</p>
+          <p class="subtitle">Connect Google Cloud, OpenAI, or Amazon Polly directly in Chrome—no middleman, no subscriptions.</p>
         </div>
         <div class="header-actions">
           <button id="openSetupSettingsBtn" type="button" class="btn secondary small-btn settings-trigger">
@@ -26,8 +26,46 @@
     </header>
 
     <div id="missingNotice" class="banner warning hidden">
-      Add and save your Google Cloud TTS API key below before using <strong>Read aloud</strong>.
+      Choose a voice provider below and save your key before using <strong>Read selection</strong> or <strong>Read page</strong>.
     </div>
+
+    <!-- Step 0: Grandparent-Friendly 3-Provider Chooser -->
+    <section class="provider-chooser-card" aria-label="Choose a voice provider">
+      <div class="provider-chooser-head">
+        <h2>Step 0: Choose Your Voice Provider</h2>
+        <p class="how-intro">Pick whichever provider feels easiest for you—you can connect <strong>one, two, or all three</strong> and switch anytime from the Audibly toolbar popup.</p>
+      </div>
+      <div class="provider-cards" id="providerChooser" role="tablist" aria-label="Voice providers">
+        <button type="button" class="provider-card active" data-provider="google" role="tab" aria-selected="true">
+          <div class="provider-card-top">
+            <span class="provider-badge google">Ongoing Free Tier</span>
+            <span class="provider-status-pill" id="googleProviderStatus">Not Set Up</span>
+          </div>
+          <h3>Google Cloud TTS</h3>
+          <p><strong>4M Standard + 1M Neural/HD</strong> chars free <em>every month</em>. 86+ voices including Chirp 3 HD.</p>
+        </button>
+
+        <button type="button" class="provider-card" data-provider="openai" role="tab" aria-selected="false">
+          <div class="provider-card-top">
+            <span class="provider-badge openai">Easiest 2-Min Setup</span>
+            <span class="provider-status-pill" id="openaiProviderStatus">Not Set Up</span>
+          </div>
+          <h3>OpenAI Voices</h3>
+          <p>Just <strong>1 key + $5 prepaid credit</strong> (stops automatically—zero surprise bills). 11 lifelike voices.</p>
+        </button>
+
+        <button type="button" class="provider-card" data-provider="amazon" role="tab" aria-selected="false">
+          <div class="provider-card-top">
+            <span class="provider-badge amazon">12-Month Free Tier</span>
+            <span class="provider-status-pill" id="amazonProviderStatus">Not Set Up</span>
+          </div>
+          <h3>Amazon Polly (AWS)</h3>
+          <p><strong>5M Standard + 1M Neural + 100K Generative</strong> chars/mo for your first 12 months. 40+ voices.</p>
+        </button>
+      </div>
+    </section>
+
+    <div id="googleProviderPane" class="provider-pane">
 
     <section class="free-tier-card">
       <h2>How Does Audibly Work?</h2>
@@ -256,13 +294,268 @@
         </div>
       </li>
     </ol>
+    </div><!-- /#googleProviderPane -->
+
+    <!-- ==================== OPENAI SETUP PANE ==================== -->
+    <div id="openaiProviderPane" class="provider-pane hidden">
+      <section class="free-tier-card">
+        <h2>OpenAI Voices — Easiest 2-Minute Setup</h2>
+        <p class="how-intro">
+          OpenAI is the simplest setup for anyone: you add a small prepaid balance (for example, <strong>$5</strong>—which reads ~330,000 characters, roughly <strong>5+ hours of spoken audio</strong>), copy one secret key, and paste it below. Because OpenAI uses prepaid credits, it stops automatically when your balance runs out.
+        </p>
+
+        <div class="tier">
+          <div class="tier-top">
+            <span class="tier-badge openai">OpenAI Speech Voices (11)</span>
+            <span class="checked-date">~$0.015 per 1,000 chars (tts-1)</span>
+          </div>
+          <strong>Alloy · Ash · Ballad · Coral · Echo · Fable · Nova · Onyx · Sage · Shimmer · Verse</strong>
+          <p>Click any voice below to select it and preview a sample (once your key is saved). Press &amp; hold ▶ to choose from all 10 scripts.</p>
+          <div class="voice-filter-bar">
+            <input id="openaiVoiceSearch" type="search" class="voice-search-input" placeholder="Search OpenAI voices (e.g. Nova, Warm, Female)…" aria-label="Filter OpenAI voices">
+            <div class="filter-pills" id="openaiFilterPills">
+              <button type="button" class="filter-pill active" data-filter="all">All</button>
+              <button type="button" class="filter-pill" data-filter="Male">Male</button>
+              <button type="button" class="filter-pill" data-filter="Female">Female</button>
+            </div>
+          </div>
+          <div id="openaiVoiceList" class="voice-list" role="listbox" aria-label="OpenAI voices"></div>
+        </div>
+        <div id="openaiVoicePreviewStatus" class="status info hidden"></div>
+      </section>
+
+      <section class="assisted-card">
+        <div class="assisted-header">
+          <div>
+            <h2>Need a Helping Hand?</h2>
+            <p class="note">Open OpenAI’s API Keys page directly, or copy a step-by-step helper prompt for <strong>Gemini in Chrome</strong> to walk you through every click without touching your payment card.</p>
+          </div>
+        </div>
+        <div class="actions">
+          <a class="btn primary" href="https://platform.openai.com/api-keys" target="_blank" rel="noopener">Open OpenAI API Keys Page ↗</a>
+          <button id="copyOpenaiPromptBtn" type="button" class="btn ghost">Copy Prompt for Gemini in Chrome</button>
+        </div>
+      </section>
+
+      <h2 class="section-heading">3-Step OpenAI Setup Walkthrough</h2>
+
+      <ol class="steps">
+        <li class="step">
+          <div class="step-num">1</div>
+          <div class="step-body">
+            <h3>Sign In &amp; Add a Small Prepaid Balance ($5)</h3>
+            <p>Sign in with your Google, Apple, or email account at OpenAI Platform, open <strong>Billing</strong>, and click <strong>Add to credit balance</strong> (starting with <strong>$5</strong> is plenty for months of casual reading—leave <em>Auto recharge</em> turned <strong>Off</strong> so you can never be billed unexpectedly).</p>
+            <a class="btn secondary" href="https://platform.openai.com/settings/organization/billing/overview" target="_blank" rel="noopener">
+              Open OpenAI Billing Page ↗
+            </a>
+          </div>
+        </li>
+
+        <li class="step">
+          <div class="step-num">2</div>
+          <div class="step-body">
+            <h3>Create &amp; Copy Your Secret API Key</h3>
+            <ol class="substeps">
+              <li>Click the button below to open OpenAI’s <strong>API keys</strong> page.</li>
+              <li>Click the green <strong>+ Create new secret key</strong> button.</li>
+              <li>Type <code>Audibly</code> as the name and click <strong>Create secret key</strong>.</li>
+              <li>Click <strong>Copy</strong> (it starts with <code>sk-</code>).</li>
+            </ol>
+            <a class="btn secondary" href="https://platform.openai.com/api-keys" target="_blank" rel="noopener">
+              Open OpenAI API Keys ↗
+            </a>
+          </div>
+        </li>
+
+        <li class="step">
+          <div class="step-num">3</div>
+          <div class="step-body">
+            <h3>Paste Your Key, Choose a Monthly Spend Cap &amp; Test</h3>
+            <p>Your key stays strictly on your own computer in Chrome—Audibly never sends it anywhere except OpenAI (or your chosen OpenAPI endpoint).</p>
+
+            <div class="key-row">
+              <input id="openaiKeyInput" type="password" placeholder="sk-proj-..." autocomplete="off" spellcheck="false">
+              <button id="toggleOpenaiKeyBtn" type="button" class="btn ghost">Show</button>
+            </div>
+
+            <div class="provider-form-grid">
+              <label class="form-field">
+                <span class="form-label">Voice Quality Model</span>
+                <select id="openaiModelSelect" class="form-control">
+                  <option value="tts-1">tts-1 — Fast &amp; affordable ($15 / 1M chars)</option>
+                  <option value="gpt-4o-mini-tts">gpt-4o-mini-tts — Expressive newer model</option>
+                  <option value="tts-1-hd">tts-1-hd — Studio HD ($30 / 1M chars)</option>
+                </select>
+              </label>
+              <label class="form-field">
+                <span class="form-label">Monthly Spend Guard Cap (USD)</span>
+                <input id="openaiSpendCapInput" type="number" class="form-control" min="1" max="100" step="1" value="5">
+              </label>
+            </div>
+
+            <details class="advanced-details">
+              <summary>Advanced: Use another OpenAI-compatible API (NVIDIA NIM, OpenRouter, localhost)</summary>
+              <label class="form-field" style="margin-top:8px;">
+                <span class="form-label">Custom Base URL (OpenAPI <code>/v1/audio/speech</code>)</span>
+                <input id="openaiBaseUrlInput" type="url" class="form-control" value="https://api.openai.com/v1" placeholder="https://api.openai.com/v1">
+              </label>
+            </details>
+
+            <div class="actions">
+              <button id="saveOpenaiKeyBtn" type="button" class="btn primary">Validate &amp; Save OpenAI Key</button>
+              <button id="testOpenaiVoiceBtn" type="button" class="btn secondary" disabled>Test OpenAI Voice</button>
+              <button id="clearOpenaiKeyBtn" type="button" class="btn danger-ghost hidden">Remove Key</button>
+            </div>
+
+            <div id="openaiStatusMsg" class="status hidden"></div>
+          </div>
+        </li>
+      </ol>
+    </div><!-- /#openaiProviderPane -->
+
+    <!-- ==================== AMAZON POLLY (AWS) SETUP PANE ==================== -->
+    <div id="amazonProviderPane" class="provider-pane hidden">
+      <section class="free-tier-card">
+        <h2>Amazon Polly (AWS) — Lifelike Voices &amp; 12-Month Free Tier</h2>
+        <p class="how-intro">
+          Amazon Polly gives new AWS accounts a generous <strong>12-month monthly free tier</strong>: <strong>5,000,000 Standard</strong> chars/mo, <strong>1,000,000 Neural</strong> chars/mo, and <strong>100,000 Generative</strong> chars/mo. Audibly signs every request right inside Chrome using a locked-down read-only Polly key—never your main AWS password or root keys.
+        </p>
+
+        <div class="tier">
+          <div class="tier-top">
+            <span class="tier-badge amazon">Amazon Polly English Voices (40+)</span>
+            <span class="checked-date">Generative · Neural · Standard</span>
+          </div>
+          <strong>Ruth · Matthew · Joanna · Danielle · Stephen · Amy · Brian · Olivia · Kajal &amp; more</strong>
+          <p>Filter by engine, accent, or gender. Click a voice to select and preview (once your AWS keys are saved). Press &amp; hold ▶ for all 10 scripts.</p>
+          <div class="voice-filter-bar">
+            <input id="amazonVoiceSearch" type="search" class="voice-search-input" placeholder="Filter Amazon Polly voices (e.g. Ruth, Neural, UK)…" aria-label="Filter Amazon Polly voices">
+            <div class="filter-pills" id="amazonFilterPills">
+              <button type="button" class="filter-pill active" data-filter="all">All</button>
+              <button type="button" class="filter-pill" data-filter="generative">Generative</button>
+              <button type="button" class="filter-pill" data-filter="neural">Neural</button>
+              <button type="button" class="filter-pill" data-filter="standard">Standard</button>
+              <button type="button" class="filter-pill" data-filter="en-US">US</button>
+              <button type="button" class="filter-pill" data-filter="en-GB">UK</button>
+              <button type="button" class="filter-pill" data-filter="en-AU">AU</button>
+              <button type="button" class="filter-pill" data-filter="Male">Male</button>
+              <button type="button" class="filter-pill" data-filter="Female">Female</button>
+            </div>
+          </div>
+          <div id="amazonVoiceList" class="voice-list" role="listbox" aria-label="Amazon Polly voices"></div>
+        </div>
+        <div id="amazonVoicePreviewStatus" class="status info hidden"></div>
+      </section>
+
+      <section class="assisted-card">
+        <div class="assisted-header">
+          <div>
+            <h2>Need a Helping Hand with AWS?</h2>
+            <p class="note">Open AWS IAM directly to create a safe, read-only Polly user, or copy a step-by-step prompt for <strong>Gemini in Chrome</strong> to guide you through every click.</p>
+          </div>
+        </div>
+        <div class="actions">
+          <a class="btn primary" href="https://us-east-1.console.aws.amazon.com/iam/home#/users/create" target="_blank" rel="noopener">Open AWS IAM User Creator ↗</a>
+          <button id="copyAmazonPromptBtn" type="button" class="btn ghost">Copy Prompt for Gemini in Chrome</button>
+        </div>
+      </section>
+
+      <h2 class="section-heading">4-Step Amazon Polly Setup Walkthrough</h2>
+
+      <ol class="steps">
+        <li class="step">
+          <div class="step-num">1</div>
+          <div class="step-body">
+            <h3>Sign In (or Create a Free AWS Account)</h3>
+            <p>Sign in to the AWS Console. New AWS accounts include the 12-month Amazon Polly free tier automatically.</p>
+            <a class="btn secondary" href="https://console.aws.amazon.com/" target="_blank" rel="noopener">
+              Open AWS Console ↗
+            </a>
+          </div>
+        </li>
+
+        <li class="step">
+          <div class="step-num">2</div>
+          <div class="step-body">
+            <h3>Create a Safe, Polly-Only IAM User</h3>
+            <p>For your safety, never use your main AWS root keys. Create a dedicated user that can <em>only</em> read aloud with Polly:</p>
+            <ol class="substeps">
+              <li>Open the IAM User Creator below and enter User name: <code>audibly-polly</code> <button type="button" class="mini-copy-btn" data-copy="audibly-polly">Copy</button></li>
+              <li>Click <strong>Next</strong> (leave "Provide user access to the AWS Management Console" unchecked).</li>
+              <li>Choose <strong>Attach policies directly</strong>.</li>
+              <li>In the search box, paste <code>AmazonPollyReadOnlyAccess</code> <button type="button" class="mini-copy-btn" data-copy="AmazonPollyReadOnlyAccess">Copy</button>, check its box, click <strong>Next</strong>, then click <strong>Create user</strong>.</li>
+            </ol>
+            <a class="btn secondary" href="https://us-east-1.console.aws.amazon.com/iam/home#/users/create" target="_blank" rel="noopener">
+              Open IAM Create User ↗
+            </a>
+          </div>
+        </li>
+
+        <li class="step">
+          <div class="step-num">3</div>
+          <div class="step-body">
+            <h3>Create Your Access Key Pair</h3>
+            <ol class="substeps">
+              <li>Click on your new <code>audibly-polly</code> user in the Users list.</li>
+              <li>Open the <strong>Security credentials</strong> tab and scroll to <strong>Access keys</strong>.</li>
+              <li>Click <strong>Create access key</strong> → choose <strong>Third-party service</strong> (check the confirmation box) → click <strong>Next</strong> → <strong>Create access key</strong>.</li>
+              <li>Copy both the <strong>Access key</strong> (starts with <code>AKIA</code>) and the <strong>Secret access key</strong>.</li>
+            </ol>
+            <a class="btn secondary" href="https://us-east-1.console.aws.amazon.com/iam/home#/users" target="_blank" rel="noopener">
+              Open IAM Users List ↗
+            </a>
+          </div>
+        </li>
+
+        <li class="step">
+          <div class="step-num">4</div>
+          <div class="step-body">
+            <h3>Paste Your AWS Keys &amp; Verify</h3>
+            <p>Both keys stay strictly in your browser’s local storage and are only used to sign requests directly to <code>polly.&lt;region&gt;.amazonaws.com</code>.</p>
+
+            <div class="provider-form-grid">
+              <label class="form-field">
+                <span class="form-label">AWS Access Key ID</span>
+                <input id="awsAccessKeyInput" type="text" class="form-control" placeholder="AKIA..." autocomplete="off" spellcheck="false">
+              </label>
+              <label class="form-field">
+                <span class="form-label">AWS Region</span>
+                <select id="awsRegionSelect" class="form-control">
+                  <option value="us-east-1">us-east-1 — US East (Recommended · All Engines)</option>
+                  <option value="us-west-2">us-west-2 — US West (Oregon)</option>
+                  <option value="eu-west-1">eu-west-1 — Europe (Ireland)</option>
+                  <option value="eu-west-2">eu-west-2 — Europe (London)</option>
+                  <option value="eu-central-1">eu-central-1 — Europe (Frankfurt)</option>
+                  <option value="ap-southeast-2">ap-southeast-2 — Asia Pacific (Sydney)</option>
+                  <option value="ap-south-1">ap-south-1 — Asia Pacific (Mumbai)</option>
+                  <option value="ca-central-1">ca-central-1 — Canada (Central)</option>
+                </select>
+              </label>
+            </div>
+
+            <div class="key-row" style="margin-top:8px;">
+              <input id="awsSecretKeyInput" type="password" placeholder="AWS Secret Access Key" autocomplete="off" spellcheck="false">
+              <button id="toggleAwsSecretBtn" type="button" class="btn ghost">Show</button>
+            </div>
+
+            <div class="actions">
+              <button id="saveAwsKeysBtn" type="button" class="btn primary">Validate &amp; Save AWS Keys</button>
+              <button id="testAwsVoiceBtn" type="button" class="btn secondary" disabled>Test Polly Voice</button>
+              <button id="clearAwsKeysBtn" type="button" class="btn danger-ghost hidden">Remove Keys</button>
+            </div>
+
+            <div id="awsStatusMsg" class="status hidden"></div>
+          </div>
+        </li>
+      </ol>
+    </div><!-- /#amazonProviderPane -->
 
     <section class="howto-card">
       <h2>How to Use Audibly</h2>
       <ul>
-        <li>Highlight any text on any web page, <strong>right-click</strong>, and select <strong>Send to Audibly</strong>.</li>
-        <li>Or right-click anywhere on an article and select <strong>Send page to Audibly</strong>.</li>
-        <li>Click the <strong>Audibly</strong> icon in your Chrome toolbar to pause, stop, switch voices, adjust speed &amp; pitch, polish text with Gemini, or check your monthly free-tier usage.</li>
+        <li>Highlight any text on any web page, <strong>right-click</strong>, and select <strong>Read selection</strong> (or <strong>Revise and read selection</strong> to polish with Gemini first).</li>
+        <li>Or right-click anywhere on an article and select <strong>Read page</strong> (or <strong>Revise and read page</strong>).</li>
+        <li>Click the <strong>Audibly</strong> icon in your Chrome toolbar to switch between Google, OpenAI, and Amazon Polly voices, adjust speed &amp; pitch, toggle Auto Polish, or check your Free-Tier Protection status.</li>
       </ul>
     </section>
 
@@ -322,27 +615,34 @@
     </div>
   </div>
 
-  <!-- Modal 3: Startup Warning — Google Cloud TTS API Costs, Limits & Google Terms (Separate from Gemini Usage) -->
+  <!-- Modal 3: Startup Warning — Multi-Provider API Costs, Safeguards & Official Terms -->
   <div id="apiTermsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="apiTermsTitle">
     <div class="modal-card modal-wide">
-      <h3 id="apiTermsTitle">Before You Start: Google Cloud TTS API Costs &amp; Terms</h3>
+      <h3 id="apiTermsTitle">Before You Start: API Costs, Safeguards &amp; Provider Terms</h3>
       <p class="modal-lead">
-        Audibly connects directly to <strong>your own Google Cloud Text-to-Speech API key</strong>. Google provides a generous free monthly tier (as of Dec 5, 2026: <strong>4M Standard chars/mo</strong> and <strong>1M Neural2/WaveNet chars/mo</strong>), but usage beyond Google's free tier is billed by Google Cloud at pay-as-you-go rates.
+        Audibly connects directly from Chrome to <strong>whichever voice provider you choose</strong> (Google Cloud TTS, OpenAI, or Amazon Polly)—with no middleman and no Audibly subscription. Each provider sets its own free allowance and pricing:
       </p>
-      <div class="modal-section-title">Actions in Audibly that consume Google Cloud TTS API character quota:</div>
+      <div class="modal-section-title">How each provider bills &amp; protects you:</div>
       <ul class="modal-list">
-        <li><strong>Right-click → Read selected text aloud</strong> and <strong>Read page aloud</strong>.</li>
-        <li><strong>Toolbar Popup:</strong> Clicking <strong>Read Selection</strong> or <strong>Read Page</strong>.</li>
-        <li><strong>Voice Previews:</strong> Clicking the <strong>▶</strong> preview buttons in <em>How Does Audibly Work?</em> or <strong>Test Voice</strong> in Step 4.</li>
-        <li><em>Free / metadata-only:</em> Validating your API key (<code>/v1/voices</code>) does not consume TTS character quota.</li>
+        <li><strong>Google Cloud TTS:</strong> Ongoing free monthly tier (as of Dec 2026: <strong>4M Standard</strong> + <strong>1M Neural2/WaveNet/Chirp 3 HD</strong> chars/mo). Beyond the free tier, Google bills pay-as-you-go.</li>
+        <li><strong>OpenAI Voices:</strong> Prepaid credit model (~<strong>$15 / 1M chars</strong> for <code>tts-1</code>; ~$0.015 per 1,000 chars). Add a small balance like $5 with Auto-recharge Off so it stops automatically when spent.</li>
+        <li><strong>Amazon Polly (AWS):</strong> 12-month free tier for new AWS accounts (<strong>5M Standard</strong> + <strong>1M Neural</strong> + <strong>100K Generative</strong> chars/mo for the first 12 months), then AWS pay-as-you-go rates.</li>
       </ul>
-      <div class="modal-section-title">Safeguards &amp; Google Terms:</div>
+      <div class="modal-section-title">Actions that consume character quota vs. free metadata checks:</div>
       <ul class="modal-list">
-        <li><strong>Free-Tier Guard (ON by default):</strong> Audibly estimates your monthly characters locally and stops requests at 95% of Google's free limits—however, your <strong>Google Cloud Billing Console</strong> is always the official source of truth.</li>
-        <li><strong>Independent Tool &amp; Google Terms:</strong> Audibly is not affiliated with Google. Your API key is stored locally in Chrome only. By creating and using a Google Cloud API key, you agree to Google's policies:
-          <a href="https://cloud.google.com/terms" target="_blank" rel="noopener">Google Cloud Terms of Service ↗</a>,
-          <a href="https://cloud.google.com/text-to-speech/pricing" target="_blank" rel="noopener">TTS Pricing ↗</a>, and
-          <a href="https://policies.google.com/privacy" target="_blank" rel="noopener">Google Privacy Policy ↗</a>.
+        <li><strong>Consumes TTS quota:</strong> Right-click <em>Read selection / Read page / Revise and read</em>, toolbar popup <em>Read</em> buttons, and live voice previews (when using your API key).</li>
+        <li><strong>Free / metadata-only:</strong> Validating keys and syncing voice lists (<code>/v1/voices</code>, <code>/v1/models</code>) does not consume TTS character quota.</li>
+      </ul>
+      <div class="modal-section-title">Safeguards &amp; Official Provider Policies:</div>
+      <ul class="modal-list">
+        <li><strong>Free-Tier &amp; Spend Guard (ON by default):</strong> Audibly estimates your monthly usage locally and blocks requests near 95% of Google/AWS free caps or your OpenAI monthly USD cap—however, each provider's own Billing Console is always the official source of truth.</li>
+        <li><strong>Local-Only Keys &amp; Independent Tool:</strong> Audibly is independent and not affiliated with Google, OpenAI, or Amazon. Your API keys are stored only in Chrome's local storage. By connecting a provider, you agree to its official policies:
+          <br>
+          <strong>Google:</strong> <a href="https://cloud.google.com/terms" target="_blank" rel="noopener">Terms ↗</a> · <a href="https://cloud.google.com/text-to-speech/pricing" target="_blank" rel="noopener">Pricing ↗</a> · <a href="https://policies.google.com/privacy" target="_blank" rel="noopener">Privacy ↗</a>
+          <br>
+          <strong>OpenAI:</strong> <a href="https://openai.com/policies/terms-of-use" target="_blank" rel="noopener">Terms ↗</a> · <a href="https://openai.com/api/pricing/" target="_blank" rel="noopener">Pricing ↗</a> · <a href="https://openai.com/policies/privacy-policy" target="_blank" rel="noopener">Privacy ↗</a>
+          <br>
+          <strong>Amazon AWS:</strong> <a href="https://aws.amazon.com/service-terms/" target="_blank" rel="noopener">Service Terms ↗</a> · <a href="https://aws.amazon.com/polly/pricing/" target="_blank" rel="noopener">Polly Pricing ↗</a> · <a href="https://aws.amazon.com/privacy/" target="_blank" rel="noopener">Privacy ↗</a>
         </li>
       </ul>
       <div class="modal-actions">

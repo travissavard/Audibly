@@ -1017,7 +1017,553 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
+// =========================================================================
+// Multi-Provider Setup (Google Cloud TTS · OpenAI Voices · Amazon Polly)
+// =========================================================================
+
+const providerChooser = document.getElementById("providerChooser");
+const googleProviderPane = document.getElementById("googleProviderPane");
+const openaiProviderPane = document.getElementById("openaiProviderPane");
+const amazonProviderPane = document.getElementById("amazonProviderPane");
+const googleProviderStatus = document.getElementById("googleProviderStatus");
+const openaiProviderStatus = document.getElementById("openaiProviderStatus");
+const amazonProviderStatus = document.getElementById("amazonProviderStatus");
+
+// OpenAI Setup DOM
+const openaiVoiceSearch = document.getElementById("openaiVoiceSearch");
+const openaiFilterPills = document.getElementById("openaiFilterPills");
+const openaiVoiceList = document.getElementById("openaiVoiceList");
+const openaiVoicePreviewStatus = document.getElementById("openaiVoicePreviewStatus");
+const openaiKeyInput = document.getElementById("openaiKeyInput");
+const toggleOpenaiKeyBtn = document.getElementById("toggleOpenaiKeyBtn");
+const openaiModelSelect = document.getElementById("openaiModelSelect");
+const openaiSpendCapInput = document.getElementById("openaiSpendCapInput");
+const openaiBaseUrlInput = document.getElementById("openaiBaseUrlInput");
+const saveOpenaiKeyBtn = document.getElementById("saveOpenaiKeyBtn");
+const testOpenaiVoiceBtn = document.getElementById("testOpenaiVoiceBtn");
+const clearOpenaiKeyBtn = document.getElementById("clearOpenaiKeyBtn");
+const openaiStatusMsg = document.getElementById("openaiStatusMsg");
+const copyOpenaiPromptBtn = document.getElementById("copyOpenaiPromptBtn");
+
+// Amazon Polly Setup DOM
+const amazonVoiceSearch = document.getElementById("amazonVoiceSearch");
+const amazonFilterPills = document.getElementById("amazonFilterPills");
+const amazonVoiceList = document.getElementById("amazonVoiceList");
+const amazonVoicePreviewStatus = document.getElementById("amazonVoicePreviewStatus");
+const awsAccessKeyInput = document.getElementById("awsAccessKeyInput");
+const awsSecretKeyInput = document.getElementById("awsSecretKeyInput");
+const toggleAwsSecretBtn = document.getElementById("toggleAwsSecretBtn");
+const awsRegionSelect = document.getElementById("awsRegionSelect");
+const saveAwsKeysBtn = document.getElementById("saveAwsKeysBtn");
+const testAwsVoiceBtn = document.getElementById("testAwsVoiceBtn");
+const clearAwsKeysBtn = document.getElementById("clearAwsKeysBtn");
+const awsStatusMsg = document.getElementById("awsStatusMsg");
+const copyAmazonPromptBtn = document.getElementById("copyAmazonPromptBtn");
+
+let activeOpenaiFilter = "all";
+let activeAmazonFilter = "all";
+let selectedOpenaiVoice = "nova";
+let selectedAmazonVoice = "polly:neural:Joanna";
+let cachedAmazonSetupVoices = [];
+
+function showProviderMsg(el, text, type = "info") {
+  if (!el) return;
+  el.textContent = text;
+  el.className = `status ${type}`;
+  el.classList.remove("hidden");
+}
+
+function setProviderTab(provider) {
+  const p = provider === "openai" || provider === "openai-compat"
+    ? "openai"
+    : (provider === "amazon" ? "amazon" : "google");
+
+  if (googleProviderPane) googleProviderPane.classList.toggle("hidden", p !== "google");
+  if (openaiProviderPane) openaiProviderPane.classList.toggle("hidden", p !== "openai");
+  if (amazonProviderPane) amazonProviderPane.classList.toggle("hidden", p !== "amazon");
+
+  if (providerChooser) {
+    for (const btn of providerChooser.querySelectorAll(".provider-card")) {
+      const isMatch = btn.dataset.provider === p;
+      btn.classList.toggle("active", isMatch);
+      btn.setAttribute("aria-selected", String(isMatch));
+    }
+  }
+}
+
+async function refreshProviderStatusBadges() {
+  const data = await chrome.storage.local.get([
+    "apiKey",
+    "customApiKey",
+    "customApiBaseUrl",
+    "awsAccessKeyId",
+    "awsSecretAccessKey"
+  ]);
+  const hasGoogle = Boolean((data.apiKey || "").trim());
+  const hasOpenai = Boolean((data.customApiKey || "").trim()) || /^https?:\/\/(localhost|127\.0\.0\.1)/i.test(data.customApiBaseUrl || "");
+  const hasAmazon = Boolean((data.awsAccessKeyId || "").trim() && (data.awsSecretAccessKey || "").trim());
+
+  const applyPill = (el, connected) => {
+    if (!el) return;
+    el.textContent = connected ? "Connected" : "Not Set Up";
+    el.classList.toggle("connected", connected);
+  };
+  applyPill(googleProviderStatus, hasGoogle);
+  applyPill(openaiProviderStatus, hasOpenai);
+  applyPill(amazonProviderStatus, hasAmazon);
+}
+
+function buildSimpleProviderVoiceRow(voice, isSelected, onSelect, onPlayPhrase) {
+  const row = document.createElement("div");
+  row.className = `voice-row${isSelected ? " selected" : ""}`;
+  row.setAttribute("role", "option");
+  row.setAttribute("aria-selected", String(isSelected));
+
+  const orbSrc = window.AudiblyVoices
+    ? window.AudiblyVoices.getVoiceOrbDataUrl(voice.name, voice.gender || "")
+    : "";
+  const cleanName = window.AudiblyVoices?.formatCleanDisplayName
+    ? window.AudiblyVoices.formatCleanDisplayName(voice.name, voice.gender || "")
+    : voice.name;
+  const subLabel = voice.provider === "amazon"
+    ? `${(voice.languageCode || "en-US").replace("en-", "")} · ${voice.gender || ""} · ${(voice.engine || "neural").toUpperCase()}`
+    : `${voice.gender || ""} · ${voice.desc || "OpenAI Speech"}`;
+
+  row.innerHTML = `
+    <img src="${orbSrc}" alt="" class="voice-orb">
+    <div class="voice-info">
+      <div class="voice-name-row">
+        <span class="voice-name">${cleanName}</span>
+        <span class="voice-meta">${subLabel}</span>
+      </div>
+    </div>
+    <div class="play-wrap">
+      <button type="button" class="play-voice-btn" title="Click for random demo · Hold to pick from 10 scripts" aria-label="Preview ${cleanName}">
+        <span class="voice-play-icon">▶</span>
+      </button>
+    </div>
+  `;
+
+  const playBtn = row.querySelector(".play-voice-btn");
+  let holdTimer = null;
+  let didHold = false;
+
+  row.addEventListener("click", (e) => {
+    if (e.target.closest(".play-wrap")) return;
+    onSelect(voice);
+  });
+
+  playBtn.addEventListener("pointerdown", () => {
+    didHold = false;
+    clearTimeout(holdTimer);
+    holdTimer = setTimeout(() => {
+      didHold = true;
+      openScriptPopover(playBtn, cleanName, (phrase) => onPlayPhrase(voice, phrase));
+    }, 420);
+  });
+  const cancelHold = () => clearTimeout(holdTimer);
+  playBtn.addEventListener("pointerup", cancelHold);
+  playBtn.addEventListener("pointerleave", cancelHold);
+  playBtn.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    openScriptPopover(playBtn, cleanName, (phrase) => onPlayPhrase(voice, phrase));
+  });
+  playBtn.addEventListener("click", () => {
+    if (didHold) {
+      didHold = false;
+      return;
+    }
+    onPlayPhrase(voice, pickRandomPhrase());
+  });
+
+  return row;
+}
+
+function renderOpenaiVoiceList() {
+  if (!openaiVoiceList || !window.AudiblyVoices) return;
+  const list = window.AudiblyVoices.OPENAI_PRESET_VOICES || [];
+  const q = (openaiVoiceSearch?.value || "").trim().toLowerCase();
+  const filtered = list.filter((v) => {
+    if (activeOpenaiFilter !== "all" && (v.gender || "") !== activeOpenaiFilter) return false;
+    if (q) {
+      return `${v.name} ${v.gender || ""} ${v.desc || ""}`.toLowerCase().includes(q);
+    }
+    return true;
+  });
+
+  openaiVoiceList.innerHTML = "";
+  for (const v of filtered) {
+    const row = buildSimpleProviderVoiceRow(
+      v,
+      v.name === selectedOpenaiVoice,
+      async (voice) => {
+        selectedOpenaiVoice = voice.name;
+        await chrome.storage.local.set({ customVoice: voice.name, voiceName: voice.name, ttsProvider: "openai-compat" });
+        renderOpenaiVoiceList();
+      },
+      async (voice, phrase) => {
+        selectedOpenaiVoice = voice.name;
+        await chrome.storage.local.set({ customVoice: voice.name });
+        renderOpenaiVoiceList();
+        const stored = await chrome.storage.local.get(["customApiKey", "customApiBaseUrl"]);
+        const isLocal = /^https?:\/\/(localhost|127\.0\.0\.1)/i.test(stored.customApiBaseUrl || "");
+        if (!(stored.customApiKey || "").trim() && !isLocal) {
+          showProviderMsg(openaiVoicePreviewStatus, "Save your OpenAI API key in Step 3 below first to hear live OpenAI voice previews.", "info");
+          return;
+        }
+        showProviderMsg(openaiVoicePreviewStatus, `Playing OpenAI ${voice.name} — “${phrase.text}”`, "success");
+        const res = await chrome.runtime.sendMessage({
+          type: "SPEAK_TEXT",
+          text: phrase.text,
+          isSample: true,
+          voiceOverride: { provider: "openai-compat", languageCode: "en-US", voiceName: voice.name }
+        });
+        if (!res?.ok) {
+          showProviderMsg(openaiVoicePreviewStatus, res?.error || "Could not play OpenAI preview.", "error");
+        }
+      }
+    );
+    openaiVoiceList.appendChild(row);
+  }
+}
+
+function renderAmazonVoiceList() {
+  if (!amazonVoiceList || !window.AudiblyVoices) return;
+  const list = cachedAmazonSetupVoices.length > 0
+    ? cachedAmazonSetupVoices
+    : (window.AudiblyVoices.AMAZON_POLLY_VOICES || []);
+  const q = (amazonVoiceSearch?.value || "").trim().toLowerCase();
+
+  const filtered = list.filter((v) => {
+    if (activeAmazonFilter !== "all") {
+      if (["generative", "neural", "standard"].includes(activeAmazonFilter)) {
+        if (v.engine !== activeAmazonFilter) return false;
+      } else if (activeAmazonFilter.startsWith("en-")) {
+        if (v.languageCode !== activeAmazonFilter) return false;
+      } else if ((v.gender || "") !== activeAmazonFilter) {
+        return false;
+      }
+    }
+    if (q) {
+      return `${v.voiceId || v.name} ${v.engine || ""} ${v.languageCode || ""} ${v.gender || ""}`.toLowerCase().includes(q);
+    }
+    return true;
+  });
+
+  amazonVoiceList.innerHTML = "";
+  for (const v of filtered) {
+    const row = buildSimpleProviderVoiceRow(
+      v,
+      v.name === selectedAmazonVoice,
+      async (voice) => {
+        selectedAmazonVoice = voice.name;
+        await chrome.storage.local.set({
+          awsVoiceName: voice.name,
+          awsLanguageCode: voice.languageCode,
+          voiceName: voice.name,
+          languageCode: voice.languageCode,
+          ttsProvider: "amazon"
+        });
+        renderAmazonVoiceList();
+      },
+      async (voice, phrase) => {
+        selectedAmazonVoice = voice.name;
+        await chrome.storage.local.set({ awsVoiceName: voice.name, awsLanguageCode: voice.languageCode });
+        renderAmazonVoiceList();
+        const stored = await chrome.storage.local.get(["awsAccessKeyId", "awsSecretAccessKey"]);
+        if (!(stored.awsAccessKeyId || "").trim() || !(stored.awsSecretAccessKey || "").trim()) {
+          showProviderMsg(amazonVoicePreviewStatus, "Save your AWS Polly keys in Step 4 below first to hear live Amazon Polly voice previews.", "info");
+          return;
+        }
+        showProviderMsg(amazonVoicePreviewStatus, `Playing Amazon Polly ${voice.voiceId || voice.name} (${voice.engine}) — “${phrase.text}”`, "success");
+        const res = await chrome.runtime.sendMessage({
+          type: "SPEAK_TEXT",
+          text: phrase.text,
+          isSample: true,
+          voiceOverride: { provider: "amazon", languageCode: voice.languageCode, voiceName: voice.name }
+        });
+        if (!res?.ok) {
+          showProviderMsg(amazonVoicePreviewStatus, res?.error || "Could not play Amazon Polly preview.", "error");
+        }
+      }
+    );
+    amazonVoiceList.appendChild(row);
+  }
+}
+
+async function initMultiProviderSetup() {
+  if (providerChooser) {
+    providerChooser.addEventListener("click", (e) => {
+      const card = e.target.closest(".provider-card");
+      if (!card) return;
+      setProviderTab(card.dataset.provider);
+    });
+  }
+
+  // One-click copy buttons (e.g. audibly-polly, AmazonPollyReadOnlyAccess)
+  document.querySelectorAll(".mini-copy-btn").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const txt = btn.dataset.copy || "";
+      if (!txt) return;
+      try {
+        await navigator.clipboard.writeText(txt);
+        const orig = btn.textContent;
+        btn.textContent = "Copied!";
+        setTimeout(() => { btn.textContent = orig; }, 1200);
+      } catch {
+        // Ignore clipboard denial
+      }
+    });
+  });
+
+  // OpenAI filters & controls
+  openaiVoiceSearch?.addEventListener("input", renderOpenaiVoiceList);
+  openaiFilterPills?.addEventListener("click", (e) => {
+    const pill = e.target.closest(".filter-pill");
+    if (!pill) return;
+    activeOpenaiFilter = pill.dataset.filter || "all";
+    openaiFilterPills.querySelectorAll(".filter-pill").forEach((p) => p.classList.toggle("active", p === pill));
+    renderOpenaiVoiceList();
+  });
+
+  toggleOpenaiKeyBtn?.addEventListener("click", () => {
+    const hidden = openaiKeyInput.type === "password";
+    openaiKeyInput.type = hidden ? "text" : "password";
+    toggleOpenaiKeyBtn.textContent = hidden ? "Hide" : "Show";
+  });
+
+  saveOpenaiKeyBtn?.addEventListener("click", async () => {
+    const key = (openaiKeyInput?.value || "").trim();
+    const baseUrl = (openaiBaseUrlInput?.value || "https://api.openai.com/v1").trim().replace(/\/+$/, "");
+    const model = openaiModelSelect?.value || "tts-1";
+    const spendCap = Math.max(1, Number(openaiSpendCapInput?.value) || 5);
+
+    // If using a non-default base URL, request least-privilege host permission for that origin only
+    if (baseUrl !== "https://api.openai.com/v1" && chrome.permissions?.request) {
+      try {
+        const origin = new URL(baseUrl).origin;
+        const granted = await chrome.permissions.request({ origins: [`${origin}/*`] });
+        if (!granted) {
+          showProviderMsg(openaiStatusMsg, "Host permission was declined for your custom Base URL.", "error");
+          return;
+        }
+      } catch {
+        showProviderMsg(openaiStatusMsg, "Please enter a valid http(s) Base URL.", "error");
+        return;
+      }
+    }
+
+    saveOpenaiKeyBtn.disabled = true;
+    showProviderMsg(openaiStatusMsg, "Verifying OpenAI API key…", "info");
+    try {
+      const res = await chrome.runtime.sendMessage({ type: "VALIDATE_OPENAI_KEY", apiKey: key, baseUrl });
+      if (!res?.ok) {
+        showProviderMsg(openaiStatusMsg, res?.error || "OpenAI key validation failed.", "error");
+        return;
+      }
+      await chrome.storage.local.set({
+        ttsProvider: "openai-compat",
+        customApiKey: key,
+        customApiBaseUrl: baseUrl,
+        customModel: model,
+        customVoice: selectedOpenaiVoice,
+        openaiSpendCapUsd: spendCap
+      });
+      if (testOpenaiVoiceBtn) testOpenaiVoiceBtn.disabled = false;
+      if (clearOpenaiKeyBtn) clearOpenaiKeyBtn.classList.remove("hidden");
+      showProviderMsg(openaiStatusMsg, `Connected! OpenAI Voices is now active (Spend Guard: $${spendCap.toFixed(2)}/mo). Click "Test OpenAI Voice" to hear it!`, "success");
+      await refreshProviderStatusBadges();
+    } finally {
+      saveOpenaiKeyBtn.disabled = false;
+    }
+  });
+
+  testOpenaiVoiceBtn?.addEventListener("click", async () => {
+    const phrase = pickRandomPhrase();
+    showProviderMsg(openaiStatusMsg, `Speaking test sample with OpenAI ${selectedOpenaiVoice}…`, "info");
+    const res = await chrome.runtime.sendMessage({
+      type: "SPEAK_TEXT",
+      text: phrase.text,
+      isSample: true,
+      voiceOverride: { provider: "openai-compat", languageCode: "en-US", voiceName: selectedOpenaiVoice }
+    });
+    if (res?.ok) {
+      showProviderMsg(openaiStatusMsg, `Playing OpenAI ${selectedOpenaiVoice}: “${phrase.text}”`, "success");
+    } else {
+      showProviderMsg(openaiStatusMsg, res?.error || "Test playback failed.", "error");
+    }
+  });
+
+  clearOpenaiKeyBtn?.addEventListener("click", async () => {
+    await chrome.storage.local.set({ customApiKey: "" });
+    if (openaiKeyInput) openaiKeyInput.value = "";
+    if (testOpenaiVoiceBtn) testOpenaiVoiceBtn.disabled = true;
+    clearOpenaiKeyBtn.classList.add("hidden");
+    showProviderMsg(openaiStatusMsg, "OpenAI API key removed from local storage.", "info");
+    await refreshProviderStatusBadges();
+  });
+
+  copyOpenaiPromptBtn?.addEventListener("click", async () => {
+    const prompt = [
+      "Help me set up an OpenAI API key for the Audibly Chrome extension:",
+      "1. Open https://platform.openai.com/settings/organization/billing/overview and check if I have prepaid credits (pause so I can add $5 myself if needed; never enter payment details for me and leave Auto-recharge OFF).",
+      "2. Open https://platform.openai.com/api-keys, guide me to click '+ Create new secret key', name it 'Audibly', and copy the sk-... key.",
+      "3. Remind me to paste the key into Audibly Setup Step 3 and click 'Validate & Save OpenAI Key'."
+    ].join("\n");
+    try {
+      await navigator.clipboard.writeText(prompt);
+      copyOpenaiPromptBtn.textContent = "Copied Gemini Prompt!";
+      setTimeout(() => { copyOpenaiPromptBtn.textContent = "Copy Prompt for Gemini in Chrome"; }, 1800);
+    } catch {
+      // ignore
+    }
+  });
+
+  // Amazon Polly filters & controls
+  amazonVoiceSearch?.addEventListener("input", renderAmazonVoiceList);
+  amazonFilterPills?.addEventListener("click", (e) => {
+    const pill = e.target.closest(".filter-pill");
+    if (!pill) return;
+    activeAmazonFilter = pill.dataset.filter || "all";
+    amazonFilterPills.querySelectorAll(".filter-pill").forEach((p) => p.classList.toggle("active", p === pill));
+    renderAmazonVoiceList();
+  });
+
+  toggleAwsSecretBtn?.addEventListener("click", () => {
+    const hidden = awsSecretKeyInput.type === "password";
+    awsSecretKeyInput.type = hidden ? "text" : "password";
+    toggleAwsSecretBtn.textContent = hidden ? "Hide" : "Show";
+  });
+
+  saveAwsKeysBtn?.addEventListener("click", async () => {
+    const accessKeyId = (awsAccessKeyInput?.value || "").trim();
+    const secretAccessKey = (awsSecretKeyInput?.value || "").trim();
+    const region = awsRegionSelect?.value || "us-east-1";
+
+    saveAwsKeysBtn.disabled = true;
+    showProviderMsg(awsStatusMsg, `Testing AWS Polly connection in ${region}…`, "info");
+    try {
+      const res = await chrome.runtime.sendMessage({
+        type: "VALIDATE_AWS_KEYS",
+        accessKeyId,
+        secretAccessKey,
+        region
+      });
+      if (!res?.ok) {
+        showProviderMsg(awsStatusMsg, res?.error || "AWS Polly validation failed.", "error");
+        return;
+      }
+      await chrome.storage.local.set({
+        ttsProvider: "amazon",
+        awsAccessKeyId: accessKeyId,
+        awsSecretAccessKey: secretAccessKey,
+        awsRegion: region,
+        awsVoiceName: selectedAmazonVoice
+      });
+      const { cachedAmazonVoices } = await chrome.storage.local.get("cachedAmazonVoices");
+      if (Array.isArray(cachedAmazonVoices) && cachedAmazonVoices.length > 0) {
+        cachedAmazonSetupVoices = cachedAmazonVoices;
+        renderAmazonVoiceList();
+      }
+      if (testAwsVoiceBtn) testAwsVoiceBtn.disabled = false;
+      if (clearAwsKeysBtn) clearAwsKeysBtn.classList.remove("hidden");
+      showProviderMsg(awsStatusMsg, `Connected! Amazon Polly (${res.voiceCount || 40}+ voices in ${region}) is now active. Click "Test Polly Voice" to hear it!`, "success");
+      await refreshProviderStatusBadges();
+    } finally {
+      saveAwsKeysBtn.disabled = false;
+    }
+  });
+
+  testAwsVoiceBtn?.addEventListener("click", async () => {
+    const phrase = pickRandomPhrase();
+    showProviderMsg(awsStatusMsg, `Speaking test sample with Amazon Polly…`, "info");
+    const res = await chrome.runtime.sendMessage({
+      type: "SPEAK_TEXT",
+      text: phrase.text,
+      isSample: true,
+      voiceOverride: { provider: "amazon", languageCode: "en-US", voiceName: selectedAmazonVoice }
+    });
+    if (res?.ok) {
+      showProviderMsg(awsStatusMsg, `Playing Amazon Polly: “${phrase.text}”`, "success");
+    } else {
+      showProviderMsg(awsStatusMsg, res?.error || "Amazon Polly test failed.", "error");
+    }
+  });
+
+  clearAwsKeysBtn?.addEventListener("click", async () => {
+    await chrome.storage.local.set({ awsAccessKeyId: "", awsSecretAccessKey: "" });
+    if (awsAccessKeyInput) awsAccessKeyInput.value = "";
+    if (awsSecretKeyInput) awsSecretKeyInput.value = "";
+    if (testAwsVoiceBtn) testAwsVoiceBtn.disabled = true;
+    clearAwsKeysBtn.classList.add("hidden");
+    showProviderMsg(awsStatusMsg, "AWS Polly keys removed from local storage.", "info");
+    await refreshProviderStatusBadges();
+  });
+
+  copyAmazonPromptBtn?.addEventListener("click", async () => {
+    const prompt = [
+      "Help me set up a safe, read-only Amazon Polly IAM user for the Audibly Chrome extension:",
+      "1. Open https://us-east-1.console.aws.amazon.com/iam/home#/users/create (pause if I need to sign in to AWS).",
+      "2. Guide me to create a user named 'audibly-polly' with ONLY the 'AmazonPollyReadOnlyAccess' policy attached (never use root keys).",
+      "3. Open the new user's Security credentials tab -> Create access key -> Third-party service.",
+      "4. Remind me to paste the Access Key ID (AKIA...) and Secret Access Key into Audibly Setup Step 4 and click 'Validate & Save AWS Keys'."
+    ].join("\n");
+    try {
+      await navigator.clipboard.writeText(prompt);
+      copyAmazonPromptBtn.textContent = "Copied Gemini Prompt!";
+      setTimeout(() => { copyAmazonPromptBtn.textContent = "Copy Prompt for Gemini in Chrome"; }, 1800);
+    } catch {
+      // ignore
+    }
+  });
+
+  // Load saved OpenAI & Amazon settings
+  const saved = await chrome.storage.local.get([
+    "ttsProvider",
+    "customApiKey",
+    "customApiBaseUrl",
+    "customModel",
+    "customVoice",
+    "openaiSpendCapUsd",
+    "awsAccessKeyId",
+    "awsSecretAccessKey",
+    "awsRegion",
+    "awsVoiceName",
+    "cachedAmazonVoices"
+  ]);
+
+  if (openaiKeyInput && saved.customApiKey) openaiKeyInput.value = saved.customApiKey;
+  if (openaiBaseUrlInput && saved.customApiBaseUrl) openaiBaseUrlInput.value = saved.customApiBaseUrl;
+  if (openaiModelSelect && saved.customModel) openaiModelSelect.value = saved.customModel;
+  if (openaiSpendCapInput && saved.openaiSpendCapUsd) openaiSpendCapInput.value = String(saved.openaiSpendCapUsd);
+  if (saved.customVoice) selectedOpenaiVoice = saved.customVoice;
+  if (saved.customApiKey && testOpenaiVoiceBtn) {
+    testOpenaiVoiceBtn.disabled = false;
+    clearOpenaiKeyBtn?.classList.remove("hidden");
+  }
+
+  if (awsAccessKeyInput && saved.awsAccessKeyId) awsAccessKeyInput.value = saved.awsAccessKeyId;
+  if (awsSecretKeyInput && saved.awsSecretAccessKey) awsSecretKeyInput.value = saved.awsSecretAccessKey;
+  if (awsRegionSelect && saved.awsRegion) awsRegionSelect.value = saved.awsRegion;
+  if (saved.awsVoiceName) selectedAmazonVoice = saved.awsVoiceName;
+  if (Array.isArray(saved.cachedAmazonVoices) && saved.cachedAmazonVoices.length > 0) {
+    cachedAmazonSetupVoices = saved.cachedAmazonVoices;
+  }
+  if (saved.awsAccessKeyId && saved.awsSecretAccessKey && testAwsVoiceBtn) {
+    testAwsVoiceBtn.disabled = false;
+    clearAwsKeysBtn?.classList.remove("hidden");
+  }
+
+  renderOpenaiVoiceList();
+  renderAmazonVoiceList();
+  await refreshProviderStatusBadges();
+
+  const urlProvider = new URLSearchParams(window.location.search).get("provider");
+  setProviderTab(urlProvider || saved.ttsProvider || "google");
+}
+
 init();
 initAssistedSetup();
 initSetupSettings();
+initMultiProviderSetup();
 checkStartupApiTermsNotice();

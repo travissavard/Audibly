@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Audibly — Read Aloud for Google Cloud TTS",
-  "version": "1.0.1",
-  "description": "Guided setup for Google Cloud Text-to-Speech and one-click right-click read-aloud for selected text or web pages.",
+  "version": "1.1.0",
+  "description": "Guided setup for Google Cloud TTS, OpenAI Voices, and Amazon Polly—with one-click right-click read-aloud and on-device Gemini polishing.",
   "permissions": [
     "contextMenus",
     "storage",
@@ -12,6 +12,8 @@
   ],
   "host_permissions": [
     "https://texttospeech.googleapis.com/*",
+    "https://api.openai.com/*",
+    "https://polly.*.amazonaws.com/*",
     "https://raw.githubusercontent.com/travissavard/Audibly/*"
   ],
   "optional_host_permissions": [

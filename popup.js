@@ -28,6 +28,7 @@ const neuralLimitLabel = document.getElementById("neuralLimitLabel");
 const statusBadge = document.getElementById("statusBadge");
 const statusBadgeFill = document.getElementById("statusBadgeFill");
 const statusBadgeLabel = document.getElementById("statusBadgeLabel");
+const popupProviderSwitch = document.getElementById("popupProviderSwitch");
 const chunkInfo = document.getElementById("chunkInfo");
 const previewText = document.getElementById("previewText");
 const errorText = document.getElementById("errorText");
@@ -253,21 +254,99 @@ if (syncCatalogBtn) {
   });
 }
 
+async function switchPopupProvider(provider, persist = true) {
+  const next = provider === "openai-compat" || provider === "openai"
+    ? "openai-compat"
+    : (provider === "amazon" ? "amazon" : "google");
+  activeProvider = next;
+  activePickerFilter = "all";
+  if (voiceFilterPills) {
+    voiceFilterPills.querySelectorAll(".picker-pill").forEach((p) => p.classList.toggle("active", p.dataset.filter === "all"));
+  }
+  if (providerSelect) providerSelect.value = next;
+  if (customProviderFields) customProviderFields.classList.toggle("hidden", next !== "openai-compat");
+  if (popupProviderSwitch) {
+    for (const chip of popupProviderSwitch.querySelectorAll(".provider-chip")) {
+      const active = chip.dataset.provider === next;
+      chip.classList.toggle("active", active);
+      chip.setAttribute("aria-selected", String(active));
+    }
+  }
+  if (persist) {
+    await chrome.storage.local.set({ ttsProvider: next });
+  }
+
+  const data = await chrome.storage.local.get([
+    "apiKey",
+    "customApiKey",
+    "customApiBaseUrl",
+    "customVoice",
+    "awsAccessKeyId",
+    "awsSecretAccessKey",
+    "awsVoiceName",
+    "awsLanguageCode",
+    "languageCode",
+    "voiceName",
+    "cachedFreeVoices",
+    "cachedAmazonVoices",
+    "usage",
+    "awsUsage",
+    "openaiUsage"
+  ]);
+
+  // Update green connected dots on all 3 provider chips
+  if (popupProviderSwitch) {
+    const hasG = Boolean((data.apiKey || "").trim());
+    const hasO = Boolean((data.customApiKey || "").trim()) || /^https?:\/\/(localhost|127\.0\.0\.1)/i.test(data.customApiBaseUrl || "");
+    const hasA = Boolean((data.awsAccessKeyId || "").trim() && (data.awsSecretAccessKey || "").trim());
+    popupProviderSwitch.querySelector('[data-provider="google"]')?.classList.toggle("has-key", hasG);
+    popupProviderSwitch.querySelector('[data-provider="openai-compat"]')?.classList.toggle("has-key", hasO);
+    popupProviderSwitch.querySelector('[data-provider="amazon"]')?.classList.toggle("has-key", hasA);
+
+    const activeConnected = next === "google" ? hasG : (next === "amazon" ? hasA : hasO);
+    setConnectionState(activeConnected ? "connected" : "disconnected");
+  }
+
+  let list = [];
+  let val = "";
+  if (next === "openai-compat") {
+    const vName = data.customVoice || "nova";
+    const presets = window.AudiblyVoices?.OPENAI_PRESET_VOICES || [];
+    list = presets.some((v) => v.name === vName)
+      ? presets
+      : [{ languageCode: "en-US", name: vName, gender: "", tier: "openai", provider: "openai-compat" }, ...presets];
+    val = `en-US|${vName}`;
+  } else if (next === "amazon") {
+    list = Array.isArray(data.cachedAmazonVoices) && data.cachedAmazonVoices.length > 0
+      ? data.cachedAmazonVoices
+      : (window.AudiblyVoices?.AMAZON_POLLY_VOICES || []);
+    const aVoice = data.awsVoiceName || "polly:neural:Joanna";
+    const aLang = data.awsLanguageCode || "en-US";
+    val = `${aLang}|${aVoice}`;
+  } else {
+    list = Array.isArray(data.cachedFreeVoices) && data.cachedFreeVoices.length > 0
+      ? data.cachedFreeVoices
+      : (window.AudiblyVoices?.BUILTIN_FREE_VOICES || []);
+    val = `${data.languageCode || "en-US"}|${data.voiceName || "en-US-Standard-C"}`;
+  }
+
+  populatePopupVoices(list, val);
+  syncPopupVoiceOrb();
+  renderUsage(data.usage, data.awsUsage, data.openaiUsage);
+  nudgeHeroOrb(0.65);
+}
+
+if (popupProviderSwitch) {
+  popupProviderSwitch.addEventListener("click", (e) => {
+    const chip = e.target.closest(".provider-chip");
+    if (!chip) return;
+    switchPopupProvider(chip.dataset.provider, true);
+  });
+}
+
 if (providerSelect && customProviderFields) {
   providerSelect.addEventListener("change", async () => {
-    activeProvider = providerSelect.value === "openai-compat" ? "openai-compat" : "google";
-    customProviderFields.classList.toggle("hidden", activeProvider !== "openai-compat");
-    if (activeProvider === "google") {
-      await chrome.storage.local.set({ ttsProvider: "google" });
-      const data = await chrome.storage.local.get(["cachedFreeVoices", "languageCode", "voiceName", "apiKey"]);
-      hasConfiguredKey = Boolean(data.apiKey);
-      const list = Array.isArray(data.cachedFreeVoices) && data.cachedFreeVoices.length > 0
-        ? data.cachedFreeVoices
-        : (window.AudiblyVoices?.BUILTIN_FREE_VOICES || []);
-      populatePopupVoices(list, `${data.languageCode || "en-US"}|${data.voiceName || "en-US-Standard-C"}`);
-      syncPopupVoiceOrb();
-      setConnectionState(hasConfiguredKey ? "connected" : "disconnected");
-    }
+    await switchPopupProvider(providerSelect.value, true);
   });
 }
 
@@ -336,9 +415,31 @@ function getCurrentMonthKey() {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
 }
 
-function renderUsage(usage) {
+function renderUsage(usage, awsUsage = null, openaiUsage = null) {
   const month = getCurrentMonthKey();
   usageMonth.textContent = month;
+
+  if (activeProvider === "amazon") {
+    const cur = awsUsage && awsUsage.month === month ? awsUsage : { standardChars: 0, neuralChars: 0, generativeChars: 0 };
+    if (stdLimitLabel) stdLimitLabel.textContent = "Polly Standard (5M/mo · 12m)";
+    if (neuralLimitLabel) neuralLimitLabel.textContent = "Polly Neural (1M/mo · 12m)";
+    stdUsageText.textContent = `${formatChars(cur.standardChars || 0)} / 5.0M`;
+    stdUsageBar.style.width = `${Math.min(100, ((cur.standardChars || 0) / 5_000_000) * 100)}%`;
+    neuralUsageText.textContent = `${formatChars(cur.neuralChars || 0)} / 1.0M`;
+    neuralUsageBar.style.width = `${Math.min(100, ((cur.neuralChars || 0) / 1_000_000) * 100)}%`;
+    return;
+  }
+
+  if (activeProvider === "openai-compat") {
+    const cur = openaiUsage && openaiUsage.month === month ? openaiUsage : { chars: 0, estimatedUsd: 0 };
+    if (stdLimitLabel) stdLimitLabel.textContent = "OpenAI Est. Spend ($5 cap)";
+    if (neuralLimitLabel) neuralLimitLabel.textContent = "OpenAI Characters This Month";
+    stdUsageText.textContent = `$${(cur.estimatedUsd || 0).toFixed(2)} / $5.00`;
+    stdUsageBar.style.width = `${Math.min(100, ((cur.estimatedUsd || 0) / 5.0) * 100)}%`;
+    neuralUsageText.textContent = `${formatChars(cur.chars || 0)} chars`;
+    neuralUsageBar.style.width = `${Math.min(100, ((cur.chars || 0) / 333_000) * 100)}%`;
+    return;
+  }
 
   const stdCap = effectiveLimits?.standardLimit || 4_000_000;
   const neuralCap = effectiveLimits?.neuralLimit || 1_000_000;
@@ -1014,7 +1115,7 @@ async function playVoiceSample(languageCode, voiceName, fromHover = false) {
     type: "SPEAK_TEXT",
     text: phrase.text,
     isSample: true,
-    voiceOverride: { languageCode, voiceName }
+    voiceOverride: { provider: activeProvider, languageCode, voiceName }
   });
   if (!res?.ok && res?.error) {
     orbMotion.tapHoldUntil = 0;
@@ -1170,7 +1271,13 @@ polishReadBtn.addEventListener("click", async () => {
 let pickerObserver = null;
 
 function shortVoiceTierTag(voiceName, voiceObj = null) {
-  if (voiceObj?.provider === "openai-compat" || activeProvider === "openai-compat") return "OpenAPI";
+  if (voiceObj?.provider === "amazon" || (voiceName || "").startsWith("polly:")) {
+    const eng = (voiceObj?.engine || (voiceName || "").split(":")[1] || "neural").toLowerCase();
+    if (eng === "generative") return "Generative";
+    if (eng === "standard") return "Standard";
+    return "Neural";
+  }
+  if (voiceObj?.provider === "openai-compat" || activeProvider === "openai-compat") return "OpenAI";
   const lower = (voiceName || "").toLowerCase();
   if (lower.includes("chirp3-hd") || /-chirp\d*-hd-/.test(lower) || lower.includes("chirp")) return "Chirp3 HD";
   if (lower.includes("neural2")) return "Neural2";
@@ -1258,7 +1365,11 @@ function renderVoicePickerGrid() {
       if (activePickerFilter.startsWith("en-")) {
         if (v.languageCode !== activePickerFilter) return false;
       } else if (activePickerFilter === "chirp3") {
-        if (!nameLower.includes("chirp")) return false;
+        if (!nameLower.includes("chirp") && v.engine !== "generative") return false;
+      } else if (activePickerFilter === "neural2") {
+        if (!nameLower.includes("neural2") && v.engine !== "neural") return false;
+      } else if (activePickerFilter === "standard") {
+        if (!nameLower.includes("standard") && v.engine !== "standard") return false;
       } else if (!nameLower.includes(activePickerFilter)) {
         return false;
       }
@@ -1392,7 +1503,13 @@ function renderVoicePickerGrid() {
       updateSelectedVoiceLabel();
       syncPopupVoiceOrb();
       closeVoicePicker();
-      await chrome.storage.local.set({ languageCode: v.languageCode, voiceName: v.name });
+      if (activeProvider === "amazon") {
+        await chrome.storage.local.set({ awsLanguageCode: v.languageCode, awsVoiceName: v.name, languageCode: v.languageCode, voiceName: v.name });
+      } else if (activeProvider === "openai-compat") {
+        await chrome.storage.local.set({ customVoice: v.name, voiceName: v.name });
+      } else {
+        await chrome.storage.local.set({ languageCode: v.languageCode, voiceName: v.name });
+      }
       await playSelectedVoiceSample();
     });
 
@@ -1638,11 +1755,18 @@ async function init() {
     "customApiKey",
     "customModel",
     "customVoice",
+    "awsAccessKeyId",
+    "awsSecretAccessKey",
+    "awsRegion",
+    "awsVoiceName",
+    "awsLanguageCode",
     "languageCode",
     "voiceName",
     "speakingRate",
     "pitch",
     "usage",
+    "awsUsage",
+    "openaiUsage",
     "freeTierLimits",
     "freeTierGuard",
     "autoSendContextMenu",
@@ -1650,14 +1774,17 @@ async function init() {
     "showOverlay",
     "dimOverlayOnBrowse",
     "theme",
-    "cachedFreeVoices"
+    "cachedFreeVoices",
+    "cachedAmazonVoices"
   ]);
 
   const theme = data.theme || "light";
   applyTheme(theme);
   darkThemeToggle.checked = theme === "dark";
 
-  activeProvider = data.ttsProvider === "openai-compat" ? "openai-compat" : "google";
+  activeProvider = data.ttsProvider === "openai-compat"
+    ? "openai-compat"
+    : (data.ttsProvider === "amazon" ? "amazon" : "google");
   if (providerSelect) providerSelect.value = activeProvider;
   if (customProviderFields) customProviderFields.classList.toggle("hidden", activeProvider !== "openai-compat");
   if (customBaseUrlInput) customBaseUrlInput.value = data.customApiBaseUrl || "https://api.openai.com/v1";
@@ -1677,10 +1804,13 @@ async function init() {
   showOverlayToggle.checked = data.showOverlay !== false;
   dimOverlayToggle.checked = data.dimOverlayOnBrowse !== false;
 
-  hasConfiguredKey = activeProvider === "openai-compat"
-    ? Boolean((data.customApiBaseUrl || "").trim())
-    : Boolean(data.apiKey);
-  if (!hasConfiguredKey) {
+  const hasAnyProvider =
+    Boolean((data.apiKey || "").trim()) ||
+    Boolean((data.customApiKey || "").trim()) ||
+    /^https?:\/\/(localhost|127\.0\.0\.1)/i.test(data.customApiBaseUrl || "") ||
+    Boolean((data.awsAccessKeyId || "").trim() && (data.awsSecretAccessKey || "").trim());
+  hasConfiguredKey = hasAnyProvider;
+  if (!hasAnyProvider) {
     unconfiguredView.classList.remove("hidden");
     configuredView.classList.add("hidden");
     return;
@@ -1689,29 +1819,7 @@ async function init() {
   unconfiguredView.classList.add("hidden");
   configuredView.classList.remove("hidden");
 
-  const lang = data.languageCode || "en-US";
-  const voice = activeProvider === "openai-compat"
-    ? (data.customVoice || data.voiceName || "nova")
-    : (data.voiceName || "en-US-Standard-C");
-  const val = `${lang}|${voice}`;
-  if (window.AudiblyVoices) {
-    if (activeProvider === "openai-compat") {
-      const presets = window.AudiblyVoices.OPENAI_PRESET_VOICES || [];
-      const list = presets.some((v) => v.name === voice)
-        ? presets
-        : [{ languageCode: "en-US", name: voice, gender: "", tier: "custom", provider: "openai-compat" }, ...presets];
-      populatePopupVoices(list, val);
-    } else {
-      const list = Array.isArray(data.cachedFreeVoices) && data.cachedFreeVoices.length > 0
-        ? data.cachedFreeVoices
-        : window.AudiblyVoices.BUILTIN_FREE_VOICES;
-      populatePopupVoices(list, val);
-    }
-  } else {
-    selectedVoiceVal = val;
-    updateSelectedVoiceLabel();
-  }
-  syncPopupVoiceOrb();
+  await switchPopupProvider(activeProvider, false);
   ensureSharedOrbLoop();
 
   const rate = Number(data.speakingRate) || 1.0;
@@ -1720,31 +1828,26 @@ async function init() {
 
   freeTierGuardToggle.checked = data.freeTierGuard !== false;
   syncGuardStateLabel();
-  setConnectionState(hasConfiguredKey ? "connected" : "disconnected");
   autoSendToggle.checked = data.autoSendContextMenu !== false;
-
-  renderUsage(data.usage);
 
   const res = await chrome.runtime.sendMessage({ type: "GET_STATE" });
   if (res?.state) {
     renderPlaybackState(res.state);
   }
 
-  // Quietly refresh adaptive free-tier limits & Google live voices once per 24h in background
+  // Quietly refresh adaptive free-tier limits & live voices once per 24h in background
   if (chrome.runtime.id) {
     chrome.runtime.sendMessage({ type: "SYNC_FREE_TIER_LIMITS" }).then((lres) => {
       if (lres?.limits) {
         effectiveLimits = lres.limits;
-        renderUsage(data.usage);
+        renderUsage(data.usage, data.awsUsage, data.openaiUsage);
       }
     }).catch(() => {});
 
-    if (activeProvider === "google") {
-      chrome.runtime.sendMessage({ type: "SYNC_VOICES" }).then((vres) => {
+    if (activeProvider === "google" || activeProvider === "amazon") {
+      chrome.runtime.sendMessage({ type: "SYNC_VOICES", provider: activeProvider }).then((vres) => {
         if (vres?.ok && Array.isArray(vres.voices) && !vres.fromCache) {
-          const nextVoice = vres.migratedTo || voice;
-          populatePopupVoices(vres.voices, `${lang}|${nextVoice}`);
-          syncPopupVoiceOrb();
+          switchPopupProvider(activeProvider, false);
         }
       }).catch(() => {});
     }

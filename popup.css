@@ -159,6 +159,53 @@ body.theme-dark .setup-pill-btn:hover {
   gap: 8px;
 }
 
+.provider-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--canvas);
+  border: 1px solid var(--line);
+}
+
+.provider-chip {
+  position: relative;
+  border: none;
+  border-radius: 999px;
+  padding: 3px 8px;
+  font-size: 10px;
+  font-weight: 800;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.provider-chip:hover {
+  color: var(--ink);
+}
+
+.provider-chip.active {
+  background: var(--primary);
+  color: #ffffff;
+}
+
+.provider-chip.has-key::after {
+  content: "";
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--green);
+  margin-left: 4px;
+  vertical-align: middle;
+}
+
+.provider-chip.active.has-key::after {
+  background: #86efac;
+}
+
 .badge {
   position: relative;
   display: inline-flex;

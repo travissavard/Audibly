@@ -1,12 +1,30 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "updated": "2026-12-06",
-  "source": "https://cloud.google.com/text-to-speech/pricing",
   "google": {
+    "source": "https://cloud.google.com/text-to-speech/pricing",
     "standardLimit": 4000000,
     "neuralLimit": 1000000,
     "safeCapRatio": 0.95,
     "standardRatePerMillion": 4.0,
     "neuralRatePerMillion": 16.0
+  },
+  "amazon": {
+    "source": "https://aws.amazon.com/polly/pricing/",
+    "freeTierNote": "First 12 months of AWS account",
+    "standardLimit": 5000000,
+    "neuralLimit": 1000000,
+    "generativeLimit": 100000,
+    "safeCapRatio": 0.95,
+    "standardRatePerMillion": 4.0,
+    "neuralRatePerMillion": 16.0,
+    "generativeRatePerMillion": 30.0
+  },
+  "openai": {
+    "source": "https://openai.com/api/pricing/",
+    "billingModel": "prepaid-credits",
+    "tts1RatePerMillion": 15.0,
+    "tts1HdRatePerMillion": 30.0,
+    "defaultMonthlySpendCapUsd": 5.0
   }
 }

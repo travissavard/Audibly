@@ -13,6 +13,7 @@ $includeFiles = @(
   "manifest.json",
   "background.js",
   "assisted-setup.js",
+  "aws-polly.js",
   "offscreen.html",
   "audio-player.js",
   "player-overlay.js",

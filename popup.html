@@ -25,14 +25,14 @@
       </div>
     </header>
 
-    <!-- Shown when API key is not configured -->
+    <!-- Shown when no provider is configured -->
     <section id="unconfiguredView" class="card center hidden">
       <img src="assets/controls/key-orb.svg" alt="" class="empty-orb">
-      <p class="prompt">Connect your Google Cloud Text-to-Speech API key to start reading pages aloud using Google's free monthly tier.</p>
+      <p class="prompt">Connect Google Cloud, OpenAI, or Amazon Polly in 2 minutes to start reading any webpage aloud.</p>
       <button id="startSetupBtn" class="btn primary full">Open Guided Setup</button>
     </section>
 
-    <!-- Shown when API key is configured -->
+    <!-- Shown when at least one provider is configured -->
     <main id="configuredView" class="hidden">
       <section class="card playback-card">
         <div class="status-row">
@@ -40,7 +40,12 @@
             <span id="statusBadgeFill" class="badge-fill" aria-hidden="true"></span>
             <span id="statusBadgeLabel" class="badge-label">Ready</span>
           </span>
-          <span id="chunkInfo" class="muted small"></span>
+          <div id="popupProviderSwitch" class="provider-switch" role="tablist" aria-label="Active voice provider">
+            <button type="button" class="provider-chip active" data-provider="google" role="tab" aria-selected="true">Google</button>
+            <button type="button" class="provider-chip" data-provider="openai-compat" role="tab" aria-selected="false">OpenAI</button>
+            <button type="button" class="provider-chip" data-provider="amazon" role="tab" aria-selected="false">Amazon</button>
+          </div>
+          <span id="chunkInfo" class="muted small hidden"></span>
         </div>
 
         <div class="voice-hero">
@@ -290,8 +295,9 @@
           </div>
         </div>
         <select id="providerSelect" class="setting-input" aria-label="TTS Provider">
-          <option value="google">Google Cloud TTS (Free Tier)</option>
-          <option value="openai-compat">OpenAI-Compatible (/v1/audio/speech)</option>
+          <option value="google">Google Cloud TTS (Ongoing Free Tier)</option>
+          <option value="openai-compat">OpenAI / OpenAPI (/v1/audio/speech)</option>
+          <option value="amazon">Amazon Polly (AWS 12-Mo Free Tier)</option>
         </select>
 
         <div id="customProviderFields" class="custom-provider-fields hidden">

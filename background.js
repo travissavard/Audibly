@@ -1,12 +1,18 @@
-importScripts("assisted-setup.js");
+importScripts("assisted-setup.js", "aws-polly.js");
 
 const DEFAULT_SETTINGS = {
   apiKey: "",
-  ttsProvider: "google", // "google" | "openai-compat"
+  ttsProvider: "google", // "google" | "openai-compat" | "amazon"
   customApiBaseUrl: "https://api.openai.com/v1",
   customApiKey: "",
   customModel: "tts-1",
   customVoice: "nova",
+  openaiSpendCapUsd: 5.0,
+  awsAccessKeyId: "",
+  awsSecretAccessKey: "",
+  awsRegion: "us-east-1",
+  awsVoiceName: "polly:neural:Joanna",
+  awsLanguageCode: "en-US",
   voiceName: "en-US-Standard-C",
   languageCode: "en-US",
   speakingRate: 1.0,
@@ -85,9 +91,13 @@ function formatShortCap(num) {
 }
 
 async function computeSelectionCost(charCount, settings) {
-  if (settings.ttsProvider === "openai-compat") {
+  const provider = settings.ttsProvider || "google";
+  if (provider === "openai-compat") {
+    const model = (settings.customModel || "tts-1").toLowerCase();
+    const ratePerMillion = model.includes("hd") ? 30.0 : 15.0;
+    const estimatedUsd = (charCount / 1_000_000) * ratePerMillion;
     return {
-      tierLabel: `OpenAI-Compatible (${settings.customModel || "tts-1"})`,
+      tierLabel: `OpenAI (${settings.customModel || "tts-1"})`,
       chars: charCount,
       tokens: Math.max(1, Math.round(charCount / 4)),
       pctOfMonthly: 0,
@@ -95,7 +105,33 @@ async function computeSelectionCost(charCount, settings) {
       remainingAfter: 0,
       limit: 0,
       used: 0,
-      estimatedUsd: 0
+      estimatedUsd
+    };
+  }
+
+  if (provider === "amazon") {
+    const month = getCurrentMonthKey();
+    const { awsUsage } = await chrome.storage.local.get("awsUsage");
+    const current = awsUsage && awsUsage.month === month
+      ? awsUsage
+      : { month, standardChars: 0, neuralChars: 0, generativeChars: 0 };
+    const { engine } = parsePollyVoiceSpec(settings.voiceName || settings.awsVoiceName);
+    const limit = engine === "standard" ? 5_000_000 : (engine === "generative" ? 100_000 : 1_000_000);
+    const rate = engine === "standard" ? 4.0 : (engine === "generative" ? 30.0 : 16.0);
+    const used = engine === "standard"
+      ? (current.standardChars || 0)
+      : (engine === "generative" ? (current.generativeChars || 0) : (current.neuralChars || 0));
+    const overageChars = Math.max(0, (used + charCount) - limit);
+    return {
+      tierLabel: `Amazon Polly ${engine.charAt(0).toUpperCase() + engine.slice(1)} (${formatShortCap(limit)}/mo)`,
+      chars: charCount,
+      tokens: Math.max(1, Math.round(charCount / 4)),
+      pctOfMonthly: (charCount / limit) * 100,
+      remainingBefore: Math.max(0, limit - used),
+      remainingAfter: Math.max(0, limit - (used + charCount)),
+      limit,
+      used,
+      estimatedUsd: overageChars > 0 ? (overageChars / 1_000_000) * rate : 0
     };
   }
 
@@ -491,12 +527,88 @@ async function synthesizeOpenAICompatChunk(text, settings) {
   return await blobToBase64Audio(blob);
 }
 
-async function synthesizeChunk(text, settings) {
-  if (settings.ttsProvider === "openai-compat") {
-    return await synthesizeOpenAICompatChunk(text, settings);
+async function recordAmazonUsage(charCount, voiceSpec) {
+  const month = getCurrentMonthKey();
+  const { awsUsage } = await chrome.storage.local.get("awsUsage");
+  const current = awsUsage && awsUsage.month === month
+    ? awsUsage
+    : { month, standardChars: 0, neuralChars: 0, generativeChars: 0 };
+  const { engine } = parsePollyVoiceSpec(voiceSpec);
+  if (engine === "standard") current.standardChars += charCount;
+  else if (engine === "generative") current.generativeChars += charCount;
+  else current.neuralChars += charCount;
+  await chrome.storage.local.set({ awsUsage: current });
+}
+
+async function recordOpenAIUsage(charCount, model) {
+  const month = getCurrentMonthKey();
+  const { openaiUsage } = await chrome.storage.local.get("openaiUsage");
+  const current = openaiUsage && openaiUsage.month === month
+    ? openaiUsage
+    : { month, chars: 0, estimatedUsd: 0 };
+  const rate = String(model || "tts-1").toLowerCase().includes("hd") ? 30.0 : 15.0;
+  current.chars += charCount;
+  current.estimatedUsd = Number((current.estimatedUsd + (charCount / 1_000_000) * rate).toFixed(4));
+  await chrome.storage.local.set({ openaiUsage: current });
+}
+
+async function checkProviderGuard(charCount, settings) {
+  if (!settings.freeTierGuard) return;
+  const provider = settings.ttsProvider || "google";
+
+  if (provider === "amazon") {
+    const month = getCurrentMonthKey();
+    const { awsUsage } = await chrome.storage.local.get("awsUsage");
+    const current = awsUsage && awsUsage.month === month
+      ? awsUsage
+      : { month, standardChars: 0, neuralChars: 0, generativeChars: 0 };
+    const { engine } = parsePollyVoiceSpec(settings.voiceName || settings.awsVoiceName);
+    const limit = engine === "standard" ? 5_000_000 : (engine === "generative" ? 100_000 : 1_000_000);
+    const used = engine === "standard"
+      ? (current.standardChars || 0)
+      : (engine === "generative" ? (current.generativeChars || 0) : (current.neuralChars || 0));
+    if (used + charCount > Math.floor(limit * 0.95)) {
+      throw new Error(
+        `Free-Tier Guard stopped this request: you are near the monthly AWS Polly ${engine} free-tier allowance (${formatShortCap(limit)}/mo). Switch engine or disable Guard in Settings.`
+      );
+    }
+    return;
   }
 
-  await checkFreeTierGuard(text.length, settings);
+  if (provider === "openai-compat") {
+    const capUsd = Number(settings.openaiSpendCapUsd) || 5.0;
+    const month = getCurrentMonthKey();
+    const { openaiUsage } = await chrome.storage.local.get("openaiUsage");
+    const current = openaiUsage && openaiUsage.month === month ? openaiUsage : { month, chars: 0, estimatedUsd: 0 };
+    const rate = String(settings.customModel || "tts-1").toLowerCase().includes("hd") ? 30.0 : 15.0;
+    const nextUsd = current.estimatedUsd + (charCount / 1_000_000) * rate;
+    if (nextUsd > capUsd) {
+      throw new Error(
+        `Spend Guard stopped this request: estimated OpenAI spend this month ($${nextUsd.toFixed(2)}) would exceed your $${capUsd.toFixed(2)} monthly cap.`
+      );
+    }
+    return;
+  }
+
+  await checkFreeTierGuard(charCount, settings);
+}
+
+async function synthesizeChunk(text, settings) {
+  const provider = settings.ttsProvider || "google";
+  await checkProviderGuard(text.length, settings);
+
+  if (provider === "openai-compat") {
+    const audio = await synthesizeOpenAICompatChunk(text, settings);
+    await recordOpenAIUsage(text.length, settings.customModel);
+    return audio;
+  }
+
+  if (provider === "amazon") {
+    const audio = await synthesizeAmazonPollyChunk(text, settings);
+    await recordAmazonUsage(text.length, settings.voiceName || settings.awsVoiceName);
+    return audio;
+  }
+
   const url = `${TTS_BASE_URL}/text:synthesize?key=${encodeURIComponent(settings.apiKey.trim())}`;
   const response = await fetch(url, {
     method: "POST",
@@ -650,15 +762,98 @@ async function playCurrentChunk(sessionId) {
   playback.error = "";
   updateUIState();
 
+async function validateOpenAIKey(apiKey, baseUrl = "https://api.openai.com/v1") {
+  const base = (baseUrl || "https://api.openai.com/v1").trim().replace(/\/+$/, "");
+  const key = (apiKey || "").trim();
+  const isLocal = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?/i.test(base);
+  if (!key && !isLocal) {
+    return { ok: false, error: "Please paste your OpenAI API key (starts with sk-)." };
+  }
+  try {
+    const headers = {};
+    if (key) headers.Authorization = `Bearer ${key}`;
+    const res = await fetch(`${base}/models`, { method: "GET", headers });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const msg = data?.error?.message || `HTTP ${res.status}`;
+      if (res.status === 401) {
+        return { ok: false, error: "Invalid OpenAI API key. Double-check that you copied the full key from platform.openai.com/api-keys." };
+      }
+      if (res.status === 429) {
+        return { ok: false, error: "OpenAI reports no remaining credit or rate limit reached. Add prepaid credits ($5+) in OpenAI Billing." };
+      }
+      return { ok: false, error: `OpenAI API error: ${msg}` };
+    }
+    const modelCount = Array.isArray(data.data) ? data.data.length : 0;
+    return { ok: true, modelCount };
+  } catch (err) {
+    return { ok: false, error: `Could not reach ${base}: ${err.message}` };
+  }
+}
+
+async function syncLiveAmazonVoices(force = false) {
+  const settings = await getSettings();
+  if (!(settings.awsAccessKeyId || "").trim() || !(settings.awsSecretAccessKey || "").trim()) {
+    return { ok: false, error: "No AWS Polly credentials configured." };
+  }
+  const { cachedAmazonVoices, amazonVoicesSyncedAt } = await chrome.storage.local.get(["cachedAmazonVoices", "amazonVoicesSyncedAt"]);
+  if (!force && Array.isArray(cachedAmazonVoices) && cachedAmazonVoices.length > 0 && amazonVoicesSyncedAt && (Date.now() - amazonVoicesSyncedAt) < SYNC_TTL_MS) {
+    return { ok: true, voices: cachedAmazonVoices, fromCache: true };
+  }
+  const check = await validateAmazonPollyKeys(settings.awsAccessKeyId, settings.awsSecretAccessKey, settings.awsRegion);
+  if (!check.ok || !Array.isArray(check.voices)) {
+    return { ok: false, error: check.error || "Failed to fetch Amazon Polly voices." };
+  }
+  const results = [];
+  for (const v of check.voices) {
+    const lang = v.LanguageCode || "";
+    if (!/^en-/i.test(lang)) continue;
+    const engines = Array.isArray(v.SupportedEngines) ? v.SupportedEngines : ["standard"];
+    for (const eng of ["generative", "neural", "standard"]) {
+      if (!engines.includes(eng)) continue;
+      results.push({
+        languageCode: lang,
+        name: `polly:${eng}:${v.Id}`,
+        voiceId: v.Id,
+        engine: eng,
+        gender: v.Gender || "",
+        tier: eng,
+        provider: "amazon"
+      });
+    }
+  }
+  if (results.length === 0) return { ok: false, error: "No English Polly voices returned." };
+  results.sort((a, b) => a.voiceId.localeCompare(b.voiceId) || a.engine.localeCompare(b.engine));
+  await chrome.storage.local.set({ cachedAmazonVoices: results, amazonVoicesSyncedAt: Date.now() });
+  return { ok: true, voices: results };
+}
+
   try {
     const settings = await getSettings();
-    if (!settings.apiKey.trim()) {
-      throw new Error("No API key configured.");
+    const activeProvider = playback.voiceOverride?.provider || settings.ttsProvider || "google";
+    if (activeProvider === "google" && !settings.apiKey.trim()) {
+      throw new Error("No Google Cloud API key configured.");
+    }
+    if (activeProvider === "amazon" && (!(settings.awsAccessKeyId || "").trim() || !(settings.awsSecretAccessKey || "").trim())) {
+      throw new Error("No Amazon Polly AWS keys configured.");
     }
 
     const effectiveSettings = playback.voiceOverride
-      ? { ...settings, ...playback.voiceOverride }
-      : settings;
+      ? {
+          ...settings,
+          ttsProvider: playback.voiceOverride.provider || settings.ttsProvider,
+          languageCode: playback.voiceOverride.languageCode || settings.languageCode,
+          voiceName: playback.voiceOverride.voiceName || settings.voiceName
+        }
+      : {
+          ...settings,
+          voiceName: settings.ttsProvider === "amazon"
+            ? (settings.awsVoiceName || settings.voiceName)
+            : (settings.ttsProvider === "openai-compat" ? (settings.customVoice || settings.voiceName) : settings.voiceName),
+          languageCode: settings.ttsProvider === "amazon"
+            ? (settings.awsLanguageCode || settings.languageCode)
+            : settings.languageCode
+        };
 
     const audioContent = await synthesizeChunk(chunk, effectiveSettings);
     if (sessionId !== playback.sessionId) return;
@@ -687,13 +882,18 @@ async function playCurrentChunk(sessionId) {
 
 async function startReading(text, voiceOverride = null, tabId = null, skipAutoPolish = false, isSample = false) {
   const settings = await getSettings();
-  const isCustomProvider = settings.ttsProvider === "openai-compat";
-  if (!isCustomProvider && !settings.apiKey.trim()) {
+  const provider = voiceOverride?.provider || settings.ttsProvider || "google";
+  if (provider === "google" && !settings.apiKey.trim()) {
     chrome.tabs.create({ url: chrome.runtime.getURL("setup.html?notice=missing_key") });
-    return { ok: false, error: "API key not set. Opening setup guide." };
+    return { ok: false, error: "Google Cloud API key not set. Opening setup guide." };
   }
-  if (isCustomProvider && !(settings.customApiBaseUrl || "").trim()) {
-    return { ok: false, error: "Custom OpenAI-compatible Base URL is not set in Settings." };
+  if (provider === "openai-compat" && !(settings.customApiBaseUrl || "").trim()) {
+    chrome.tabs.create({ url: chrome.runtime.getURL("setup.html?provider=openai") });
+    return { ok: false, error: "OpenAI API settings not configured yet. Opening setup guide." };
+  }
+  if (provider === "amazon" && (!(settings.awsAccessKeyId || "").trim() || !(settings.awsSecretAccessKey || "").trim())) {
+    chrome.tabs.create({ url: chrome.runtime.getURL("setup.html?provider=amazon") });
+    return { ok: false, error: "Amazon Polly keys not set yet. Opening setup guide." };
   }
 
   let effectiveText = text || "";
@@ -1117,8 +1317,45 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     return true;
   }
 
+  if (msg?.type === "VALIDATE_OPENAI_KEY") {
+    validateOpenAIKey(msg.apiKey, msg.baseUrl).then((res) => sendResponse(res));
+    return true;
+  }
+
+  if (msg?.type === "VALIDATE_AWS_KEYS") {
+    validateAmazonPollyKeys(msg.accessKeyId, msg.secretAccessKey, msg.region).then(async (res) => {
+      if (res.ok && Array.isArray(res.voices)) {
+        const results = [];
+        for (const v of res.voices) {
+          if (!/^en-/i.test(v.LanguageCode || "")) continue;
+          const engines = Array.isArray(v.SupportedEngines) ? v.SupportedEngines : ["standard"];
+          for (const eng of ["generative", "neural", "standard"]) {
+            if (!engines.includes(eng)) continue;
+            results.push({
+              languageCode: v.LanguageCode,
+              name: `polly:${eng}:${v.Id}`,
+              voiceId: v.Id,
+              engine: eng,
+              gender: v.Gender || "",
+              tier: eng,
+              provider: "amazon"
+            });
+          }
+        }
+        if (results.length > 0) {
+          results.sort((a, b) => a.voiceId.localeCompare(b.voiceId) || a.engine.localeCompare(b.engine));
+          await chrome.storage.local.set({ cachedAmazonVoices: results, amazonVoicesSyncedAt: Date.now() });
+        }
+      }
+      sendResponse(res);
+    });
+    return true;
+  }
+
   if (msg?.type === "SYNC_VOICES") {
-    syncLiveGoogleVoices(Boolean(msg.force)).then((res) => sendResponse(res));
+    const provider = msg.provider || "google";
+    const fn = provider === "amazon" ? syncLiveAmazonVoices : syncLiveGoogleVoices;
+    fn(Boolean(msg.force)).then((res) => sendResponse(res));
     return true;
   }
 
@@ -1130,36 +1367,46 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg?.type === "TROUBLESHOOT_CONNECTION") {
     (async () => {
       const settings = await getSettings();
-      const key = (settings.apiKey || "").trim();
+      const provider = settings.ttsProvider || "google";
       let connected = false;
       let detail = "";
       let voiceCount = 0;
 
-      if (!key) {
-        detail = "No Google Cloud Text-to-Speech API key is saved yet.";
+      if (provider === "openai-compat") {
+        const check = await validateOpenAIKey(settings.customApiKey, settings.customApiBaseUrl);
+        connected = Boolean(check?.ok);
+        detail = check?.ok
+          ? `Connected to OpenAI-compatible endpoint (${settings.customApiBaseUrl}, model ${settings.customModel || "tts-1"}).`
+          : (check?.error || "OpenAI-compatible endpoint rejected the key or could not be reached.");
+      } else if (provider === "amazon") {
+        const check = await validateAmazonPollyKeys(settings.awsAccessKeyId, settings.awsSecretAccessKey, settings.awsRegion);
+        connected = Boolean(check?.ok);
+        voiceCount = check?.voiceCount || 0;
+        detail = check?.ok
+          ? `Connected to Amazon Polly in ${settings.awsRegion || "us-east-1"} (${voiceCount} voices available).`
+          : (check?.error || "Amazon Polly rejected your AWS keys.");
       } else {
-        try {
-          const check = await validateApiKey(key);
-          connected = Boolean(check?.ok);
-          voiceCount = check?.voiceCount || 0;
-          detail = check?.ok
-            ? `Connected to Google Cloud Text-to-Speech (${voiceCount} voices available).`
-            : (check?.error || "Google Cloud Text-to-Speech rejected the API key.");
-        } catch (err) {
-          detail = `Network error reaching Google Cloud TTS: ${err?.message || "offline"}`;
+        const key = (settings.apiKey || "").trim();
+        if (!key) {
+          detail = "No Google Cloud Text-to-Speech API key is saved yet.";
+        } else {
+          try {
+            const check = await validateApiKey(key);
+            connected = Boolean(check?.ok);
+            voiceCount = check?.voiceCount || 0;
+            detail = check?.ok
+              ? `Connected to Google Cloud Text-to-Speech (${voiceCount} voices available).`
+              : (check?.error || "Google Cloud Text-to-Speech rejected the API key.");
+          } catch (err) {
+            detail = `Network error reaching Google Cloud TTS: ${err?.message || "offline"}`;
+          }
         }
       }
 
       const lastErr = playback.error || "";
       let deterministic = connected
-        ? `Everything looks healthy! Google Cloud TTS is connected (${voiceCount} voices ready)${lastErr ? `, though the last request reported: ${lastErr}` : ""}.`
-        : !key
-          ? "You're disconnected because no API key is saved yet. Open Setup to connect your Google Cloud Text-to-Speech key."
-          : /not enabled|disabled|403|permission/i.test(detail)
-            ? `Disconnected: ${detail} Open Setup and verify the Cloud Text-to-Speech API is enabled and your key's API restriction allows it.`
-            : /invalid|400|key/i.test(detail)
-              ? `Disconnected: ${detail} Double-check that you pasted the full API key in Setup without extra spaces.`
-              : `Disconnected: ${detail}`;
+        ? `Everything looks healthy! ${detail}${lastErr ? ` (Note: last playback reported: ${lastErr})` : ""}`
+        : `Disconnected: ${detail} Open Setup to double-check your ${provider === "amazon" ? "Amazon Polly" : provider === "openai-compat" ? "OpenAI" : "Google Cloud"} credentials.`;
 
       let feedback = deterministic;
       let engine = "rules";
@@ -1170,12 +1417,12 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
           if (avail === "available" || avail === "readily") {
             const session = await Promise.race([
               LanguageModel.create({
-                systemPrompt: "You are Audibly's built-in Chrome extension troubleshooter. Given a Google Cloud Text-to-Speech diagnostic report, reply in 1 to 2 short, friendly, actionable sentences telling the user what is working or the exact next step to fix it. No markdown."
+                systemPrompt: "You are Audibly's built-in Chrome extension troubleshooter. Given a TTS provider diagnostic report, reply in 1 to 2 short, friendly, grandparent-clear sentences telling the user what is working or the exact next step to fix it. No markdown."
               }),
               new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), 3500))
             ]);
             try {
-              const prompt = `Connected: ${connected}\nFree-tier guard: ${settings.freeTierGuard !== false ? "On" : "Off"}\nDiagnostic: ${detail}\nLast playback error: ${lastErr || "none"}`;
+              const prompt = `Provider: ${provider}\nConnected: ${connected}\nGuard: ${settings.freeTierGuard !== false ? "On" : "Off"}\nDiagnostic: ${detail}\nLast playback error: ${lastErr || "none"}`;
               const aiReply = await Promise.race([
                 session.prompt(prompt),
                 new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), 4000))
