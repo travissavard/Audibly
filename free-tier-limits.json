@@ -19,12 +19,5 @@
     "standardRatePerMillion": 4.0,
     "neuralRatePerMillion": 16.0,
     "generativeRatePerMillion": 30.0
-  },
-  "openai": {
-    "source": "https://openai.com/api/pricing/",
-    "billingModel": "prepaid-credits",
-    "tts1RatePerMillion": 15.0,
-    "tts1HdRatePerMillion": 30.0,
-    "defaultMonthlySpendCapUsd": 5.0
   }
 }

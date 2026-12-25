@@ -12,7 +12,7 @@ New-Item -ItemType Directory -Force -Path $stage | Out-Null
 $includeFiles = @(
   "manifest.json",
   "background.js",
-  "assisted-setup.js",
+  "settings-store.js",
   "aws-polly.js",
   "offscreen.html",
   "audio-player.js",
@@ -36,9 +36,24 @@ foreach ($dir in @("icons", "guide", "assets")) {
   }
 }
 
+# Zips of other versions are kept; only the zip of this same version is replaced.
+# Entries are written one by one because Compress-Archive in Windows PowerShell can store "\" in paths.
 if (Test-Path $zipPath) { Remove-Item -Force $zipPath }
-Compress-Archive -Path "$stage\*" -DestinationPath $zipPath -CompressionLevel Optimal
+Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+$zip = [System.IO.Compression.ZipFile]::Open($zipPath, "Create")
+try {
+  $stageFull = (Get-Item $stage).FullName
+  $files = Get-ChildItem -Recurse -File $stageFull | Sort-Object FullName
+  foreach ($file in $files) {
+    $entry = $file.FullName.Substring($stageFull.Length + 1).Replace("\", "/")
+    [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $file.FullName, $entry, "Optimal")
+  }
+} finally {
+  $zip.Dispose()
+}
 Remove-Item -Recurse -Force $stage
 
 $info = Get-Item $zipPath
 Write-Output "Built Chrome Web Store package: $($info.FullName) ($([math]::Round($info.Length / 1KB, 1)) KB)"
+Write-Output "Files: $($files.Count)"
+Write-Output "SHA-256: $((Get-FileHash $zipPath -Algorithm SHA256).Hash.ToLower())"

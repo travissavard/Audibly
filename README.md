@@ -1,21 +1,42 @@
-# Audibly — Google TTS Reader for Chrome
+# Audibly
 
-A minimal, zero-dependency Chrome Extension (Manifest V3) that walks you through setting up your own **Google Cloud Text-to-Speech API** key and lets you right-click selected text (or any webpage) to hear it read aloud using Google's free monthly tier.
+A Chrome extension (Manifest V3, no dependencies) that reads selected text or whole webpages aloud with your own voice provider key: Google Cloud Text-to-Speech, Amazon Polly, or your own server with an OpenAI-compatible address. Independent project, not affiliated with Google or Amazon.
 
-## Install in Chrome (Unpacked)
+## Install for development
 
-1. Open `chrome://extensions/` in Chrome.
-2. Enable **Developer mode** (toggle in the top-right corner).
-3. Click **Load unpacked** and select this folder (`c:\Users\savar\Audibly`).
-4. The **Audibly Setup Guide** tab will open automatically—follow Steps 1–4 to create, restrict, and verify your Google Cloud TTS API key.
+1. Open `chrome://extensions/` and turn on **Developer mode**.
+2. Click **Load unpacked** and select this folder.
+3. The Setup Guide opens. Accept the data notice, choose a provider and save your key.
 
-## Features
+## What it does
 
-- **Guided API Setup (`setup.html`)**: Step-by-step walkthrough with direct links to Google Cloud Console, live key validation, and a built-in **Test Voice** button.
-- **Right-Click Context Menu**:
-  - Highlight any text → right-click → **Read selected text aloud**
-  - Right-click anywhere on a page → **Read page aloud**
-  - Right-click while playing → **Stop reading (Audibly)**
-- **Automatic Chunking**: Long selections and full articles are split cleanly on sentence boundaries to stay within Google TTS's 5,000-byte per-request limit.
-- **Voice & Speed Controls (`popup.html`)**: Switch between **Standard** voices (4M free chars/month) and **Neural2 / WaveNet** voices (1M free chars/month), adjust speed (`0.75×`–`2.0×`), pause/resume/stop, and track estimated monthly usage locally.
-- **Privacy**: Your API key is stored only in local Chrome storage (`chrome.storage.local`) and sent directly to `https://texttospeech.googleapis.com`.
+- Right-click selected text: **Read selection** or **Revise and read selection**. Right-click a page: **Read page** or **Revise and read page**.
+- Toolbar popup: one voice per provider, speed (not for Amazon generative voices), pitch (Google Standard, WaveNet and Neural2 voices), pause, resume, stop, dark theme.
+- Small player on the page while it reads, with an optional "review before sending" mode.
+- Splits long text at sentence ends to stay within provider limits.
+- Usage guard: stops near the Google or Amazon free limit, or at the monthly character limit set for an own server. A local count, not a billing cap.
+- English voices only.
+
+Version 1.1.2 removed OpenAI's own service, because OpenAI's speech models shut down on January 6, 2027. `leaveOpenAI()` in `settings-store.js` moves old settings.
+
+Version 1.1.3 removed the optional Assisted Setup, which clicked through Google Cloud Console. The step-by-step picture guide stays. On an update, `background.js` gives back the console permission, because Chrome keeps it.
+
+After changing the files of an unpacked copy, press **Reload** on `chrome://extensions/`. Until then Chrome can keep running the old background code.
+
+## Privacy
+
+Text goes only to the provider you chose. Keys are encrypted (AES-256-GCM) in `chrome.storage.local`; see `settings-store.js`. See [PRIVACY.md](PRIVACY.md).
+
+## Build and test the store package
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/build-zip.ps1
+```
+
+```bash
+# Unpack the zip into a new folder, then (headless, muted, no real keys, all hosts replaced by a local stand-in):
+# The second path is needed for the upgrade tests; the 1.1.2, 1.1.0, 1.0.1 and 1.0.0 zips are looked up beside it.
+node scripts/store-test/run.mjs <absolute path of the unpacked folder> <absolute path of audibly-chrome-v1.1.1.zip>
+```
+
+Store images are in `store-submission/images/`. The notes for submitting are kept outside this repository.

@@ -1,0 +1,8 @@
+// Usage: node scripts/store-test/run.mjs <absolute path of the unpacked zip> <absolute path of audibly-chrome-v1.1.1.zip>. Runs all test scripts at once, each on its own ports. Exit code 0 = all passed.
+import {spawn} from 'child_process'; import path from 'path'; const here=path.dirname(new URL(import.meta.url).pathname.replace(/^\/(\w:)/,'$1')); let bad=0;
+if(!process.argv[3]){console.log('Give the 1.1.1 zip as the second argument: without it the upgrade tests would be skipped. The 1.1.2, 1.1.0, 1.0.1 and 1.0.0 zips are looked up beside it.');process.exit(2);}
+const jobs=[['server.mjs',3],['server.mjs',1],['regress.mjs',1],['server.mjs',2],['regress.mjs',2],['test.mjs'],['server.mjs',4],['server.mjs',5],['console.mjs',2],['console.mjs',1]]; let total=0;
+const one=([f,part],i)=>new Promise(done=>{const t=Date.now(),p=spawn(process.execPath,[path.join(here,f),...process.argv.slice(2)],{env:{...process.env,PART:part||'',AUDIBLY_HTTPS_PORT:8443+i*10,AUDIBLY_HTTP_PORT:8080+i*10}});let o='';p.stdout.on('data',d=>o+=d);p.stderr.on('data',d=>o+=d);p.on('close',code=>{if(code)bad++;const l=o.split('\n'),n=l.filter(x=>x.startsWith('PASS')).length;total+=n;console.log(`${f}${part?` part ${part}`:''}: ${n} passed, ${l.filter(x=>x.startsWith('FAIL')).length} failed, exit ${code}, ${Math.round((Date.now()-t)/1000)} s`);if(code)console.log(l.filter(x=>!x.startsWith('PASS')).join('\n'));else if(process.env.VERBOSE)console.log(o);done();});});
+// Three browsers at a time: more of them only slow each other down
+let next=0; await Promise.all([0,1,2].map(async()=>{while(next<jobs.length){const i=next++;await one(jobs[i],i);}})); console.log(`total: ${total} passed, ${bad} of ${jobs.length} parts failed`);
+process.exit(bad?1:0);

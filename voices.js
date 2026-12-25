@@ -99,20 +99,6 @@
     { languageCode: "en-US", name: "en-US-Chirp3-HD-Zephyr", gender: "Female", tier: "neural" }
   ];
 
-  const OPENAI_PRESET_VOICES = [
-    { languageCode: "en-US", name: "alloy", gender: "Female", tier: "openai", provider: "openai-compat", desc: "Balanced & clear" },
-    { languageCode: "en-US", name: "ash", gender: "Male", tier: "openai", provider: "openai-compat", desc: "Warm & steady" },
-    { languageCode: "en-US", name: "ballad", gender: "Male", tier: "openai", provider: "openai-compat", desc: "Expressive storyteller" },
-    { languageCode: "en-US", name: "coral", gender: "Female", tier: "openai", provider: "openai-compat", desc: "Friendly & upbeat" },
-    { languageCode: "en-US", name: "echo", gender: "Male", tier: "openai", provider: "openai-compat", desc: "Smooth & crisp" },
-    { languageCode: "en-US", name: "fable", gender: "Male", tier: "openai", provider: "openai-compat", desc: "Warm British cadence" },
-    { languageCode: "en-US", name: "nova", gender: "Female", tier: "openai", provider: "openai-compat", desc: "Natural & conversational" },
-    { languageCode: "en-US", name: "onyx", gender: "Male", tier: "openai", provider: "openai-compat", desc: "Deep & authoritative" },
-    { languageCode: "en-US", name: "sage", gender: "Female", tier: "openai", provider: "openai-compat", desc: "Calm & thoughtful" },
-    { languageCode: "en-US", name: "shimmer", gender: "Female", tier: "openai", provider: "openai-compat", desc: "Bright & gentle" },
-    { languageCode: "en-US", name: "verse", gender: "Male", tier: "openai", provider: "openai-compat", desc: "Dynamic & engaging" }
-  ];
-
   // Complete built-in Amazon Polly English catalog (Generative, Neural & Standard engines)
   const AMAZON_POLLY_VOICES = [
     // Generative (most lifelike, 100K free/mo first 12 mos)
@@ -193,7 +179,7 @@
       const parts = voiceName.split(":");
       return parts[2] || voiceName;
     }
-    // OpenAI / custom short voice IDs (e.g. "alloy", "af_heart")
+    // Short voice names (e.g. "alloy", "af_heart")
     if (!voiceName.includes("-") || /^[a-z]{2}_/.test(voiceName)) {
       const cleaned = voiceName.replace(/^[a-z]{2}_/, "").replace(/[_-]+/g, " ").trim();
       return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
@@ -222,9 +208,7 @@
       return `${vid} — ${eng}${g}`;
     }
     if (voice.provider === "openai-compat") {
-      const nice = formatCleanDisplayName(voice.name, voice.gender);
-      const g = voice.gender ? ` (${voice.gender})` : "";
-      return `${nice} — OpenAI${g}`;
+      return `${voice.name} — Own server`;
     }
     const gender = voice.gender || voice.ssmlGender || "";
     const niceGender = gender ? gender.charAt(0).toUpperCase() + gender.slice(1).toLowerCase() : "";
@@ -446,7 +430,6 @@
 
   window.AudiblyVoices = {
     BUILTIN_FREE_VOICES,
-    OPENAI_PRESET_VOICES,
     AMAZON_POLLY_VOICES,
     classifyVoiceCategory,
     classifyFreeVoiceTier,

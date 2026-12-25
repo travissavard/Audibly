@@ -16,12 +16,14 @@ const resetUsageBtn = document.getElementById("resetUsageBtn");
 const syncCatalogBtn = document.getElementById("syncCatalogBtn");
 const providerSelect = document.getElementById("providerSelect");
 const customProviderFields = document.getElementById("customProviderFields");
-const customBaseUrlInput = document.getElementById("customBaseUrlInput");
-const customApiKeyInput = document.getElementById("customApiKeyInput");
-const customModelInput = document.getElementById("customModelInput");
-const customVoiceInput = document.getElementById("customVoiceInput");
-const saveProviderBtn = document.getElementById("saveProviderBtn");
-const providerStatusMsg = document.getElementById("providerStatusMsg");
+const serverSetupBtn = document.getElementById("serverSetupBtn");
+const moveNoticeBox = document.getElementById("moveNotice");
+const neuralMeter = document.getElementById("neuralMeter");
+const guardTitle = document.getElementById("guardTitle");
+const guardLabel = document.getElementById("guardLabel");
+const usageCaption = document.getElementById("usageCaption");
+const speedNote = document.getElementById("speedNote");
+const pitchNote = document.getElementById("pitchNote");
 const stdLimitLabel = document.getElementById("stdLimitLabel");
 const neuralLimitLabel = document.getElementById("neuralLimitLabel");
 
@@ -91,6 +93,7 @@ let activeGenderFilter = "all";
 let activeProvider = "google";
 let effectiveLimits = { standardLimit: 4_000_000, neuralLimit: 1_000_000 };
 let hasConfiguredKey = false;
+let serverMonthlyLimit = 0;
 let badgeProgressValue = 0;
 let badgeProgressHasRealData = false;
 let badgeProgressRafId = null;
@@ -221,7 +224,8 @@ dimOverlayToggle.addEventListener("change", async () => {
 resetUsageBtn.addEventListener("click", async () => {
   const fresh = { month: getCurrentMonthKey(), standardChars: 0, neuralChars: 0 };
   await chrome.storage.local.set({ usage: fresh });
-  renderUsage(fresh);
+  await chrome.storage.local.remove(["awsUsage", "serverUsage"]);
+  await refreshUsage();
   resetUsageBtn.textContent = "Cleared!";
   setTimeout(() => { resetUsageBtn.textContent = "Reset"; }, 1200);
 });
@@ -233,19 +237,13 @@ if (syncCatalogBtn) {
     try {
       const [limitsRes, voicesRes] = await Promise.all([
         chrome.runtime.sendMessage({ type: "SYNC_FREE_TIER_LIMITS", force: true }).catch(() => null),
-        chrome.runtime.sendMessage({ type: "SYNC_VOICES", force: true }).catch(() => null)
+        chrome.runtime.sendMessage({ type: "SYNC_VOICES", provider: activeProvider, force: true }).catch(() => null)
       ]);
       if (limitsRes?.limits) {
         effectiveLimits = limitsRes.limits;
-        const { usage } = await chrome.storage.local.get("usage");
-        renderUsage(usage);
+        await refreshUsage();
       }
-      if (voicesRes?.ok && Array.isArray(voicesRes.voices) && activeProvider !== "openai-compat") {
-        const stored = await chrome.storage.local.get(["languageCode", "voiceName"]);
-        const val = `${stored.languageCode || "en-US"}|${stored.voiceName || "en-US-Standard-C"}`;
-        populatePopupVoices(voicesRes.voices, val);
-        syncPopupVoiceOrb();
-      }
+      if (voicesRes?.ok) await switchPopupProvider(activeProvider, false);
       syncCatalogBtn.textContent = "Synced!";
       setTimeout(() => { syncCatalogBtn.textContent = "Sync"; }, 1400);
     } finally {
@@ -254,10 +252,21 @@ if (syncCatalogBtn) {
   });
 }
 
+function openServerSetup() {
+  chrome.tabs.create({ url: chrome.runtime.getURL("setup.html?provider=server") });
+}
+
 async function switchPopupProvider(provider, persist = true) {
-  const next = provider === "openai-compat" || provider === "openai"
-    ? "openai-compat"
-    : (provider === "amazon" ? "amazon" : "google");
+  const next = provider === "openai-compat" || provider === "amazon" ? provider : "google";
+  if (next === "openai-compat" && persist) {
+    // An own server has no default address or voice: Setup asks for them
+    const { customApiBaseUrl, customVoice } = await chrome.storage.local.get(["customApiBaseUrl", "customVoice"]);
+    if (serverAddress(customApiBaseUrl).error || !customVoice) {
+      if (providerSelect) providerSelect.value = activeProvider;
+      openServerSetup();
+      return;
+    }
+  }
   activeProvider = next;
   activePickerFilter = "all";
   if (voiceFilterPills) {
@@ -273,10 +282,11 @@ async function switchPopupProvider(provider, persist = true) {
     }
   }
   if (persist) {
-    await chrome.storage.local.set({ ttsProvider: next });
+    await storeSet({ ttsProvider: next });
+    await showMoveNotice(moveNoticeBox);
   }
 
-  const data = await chrome.storage.local.get([
+  const data = await storeGet([
     "apiKey",
     "customApiKey",
     "customApiBaseUrl",
@@ -289,15 +299,16 @@ async function switchPopupProvider(provider, persist = true) {
     "voiceName",
     "cachedFreeVoices",
     "cachedAmazonVoices",
+    "cachedServerVoices",
     "usage",
     "awsUsage",
-    "openaiUsage"
+    "serverUsage"
   ]);
 
   // Update green connected dots on all 3 provider chips
   if (popupProviderSwitch) {
     const hasG = Boolean((data.apiKey || "").trim());
-    const hasO = Boolean((data.customApiKey || "").trim()) || /^https?:\/\/(localhost|127\.0\.0\.1)/i.test(data.customApiBaseUrl || "");
+    const hasO = Boolean(data.customVoice) && !serverAddress(data.customApiBaseUrl).error;
     const hasA = Boolean((data.awsAccessKeyId || "").trim() && (data.awsSecretAccessKey || "").trim());
     popupProviderSwitch.querySelector('[data-provider="google"]')?.classList.toggle("has-key", hasG);
     popupProviderSwitch.querySelector('[data-provider="openai-compat"]')?.classList.toggle("has-key", hasO);
@@ -310,12 +321,9 @@ async function switchPopupProvider(provider, persist = true) {
   let list = [];
   let val = "";
   if (next === "openai-compat") {
-    const vName = data.customVoice || "nova";
-    const presets = window.AudiblyVoices?.OPENAI_PRESET_VOICES || [];
-    list = presets.some((v) => v.name === vName)
-      ? presets
-      : [{ languageCode: "en-US", name: vName, gender: "", tier: "openai", provider: "openai-compat" }, ...presets];
-    val = `en-US|${vName}`;
+    const names = [...new Set([data.customVoice, ...(data.cachedServerVoices || [])])].filter(Boolean);
+    list = names.map((name) => ({ languageCode: "en-US", name, gender: "", tier: "server", provider: "openai-compat" }));
+    val = `en-US|${data.customVoice}`;
   } else if (next === "amazon") {
     list = Array.isArray(data.cachedAmazonVoices) && data.cachedAmazonVoices.length > 0
       ? data.cachedAmazonVoices
@@ -332,7 +340,7 @@ async function switchPopupProvider(provider, persist = true) {
 
   populatePopupVoices(list, val);
   syncPopupVoiceOrb();
-  renderUsage(data.usage, data.awsUsage, data.openaiUsage);
+  renderUsage(data.usage, data.awsUsage, data.serverUsage);
   nudgeHeroOrb(0.65);
 }
 
@@ -350,59 +358,7 @@ if (providerSelect && customProviderFields) {
   });
 }
 
-if (saveProviderBtn) {
-  saveProviderBtn.addEventListener("click", async () => {
-    const baseUrl = (customBaseUrlInput?.value || "https://api.openai.com/v1").trim().replace(/\/+$/, "");
-    const apiKey = (customApiKeyInput?.value || "").trim();
-    const model = (customModelInput?.value || "tts-1").trim();
-    const voice = (customVoiceInput?.value || "nova").trim();
-
-    let originPattern = null;
-    try {
-      const parsed = new URL(baseUrl);
-      originPattern = `${parsed.origin}/*`;
-    } catch {
-      if (providerStatusMsg) providerStatusMsg.textContent = "Enter a valid http(s) Base URL.";
-      return;
-    }
-
-    // Request optional host permission ONLY for this specific custom endpoint origin
-    if (chrome.permissions?.request && originPattern) {
-      try {
-        const granted = await chrome.permissions.request({ origins: [originPattern] });
-        if (!granted) {
-          if (providerStatusMsg) providerStatusMsg.textContent = "Host permission declined.";
-          return;
-        }
-      } catch {
-        // Ignore in local preview mode
-      }
-    }
-
-    activeProvider = "openai-compat";
-    hasConfiguredKey = true;
-    await chrome.storage.local.set({
-      ttsProvider: "openai-compat",
-      customApiBaseUrl: baseUrl,
-      customApiKey: apiKey,
-      customModel: model,
-      customVoice: voice,
-      languageCode: "en-US",
-      voiceName: voice
-    });
-
-    const presetList = window.AudiblyVoices?.OPENAI_PRESET_VOICES || [];
-    const customList = presetList.some((v) => v.name === voice)
-      ? presetList
-      : [{ languageCode: "en-US", name: voice, gender: "", tier: "custom", provider: "openai-compat" }, ...presetList];
-    populatePopupVoices(customList, `en-US|${voice}`);
-    syncPopupVoiceOrb();
-    setConnectionState("connected");
-
-    if (providerStatusMsg) providerStatusMsg.textContent = "Saved!";
-    setTimeout(() => { if (providerStatusMsg) providerStatusMsg.textContent = ""; }, 1800);
-  });
-}
+if (serverSetupBtn) serverSetupBtn.addEventListener("click", openServerSetup);
 
 function formatChars(num) {
   if (num >= 1_000_000) return `${(num / 1_000_000).toFixed(2)}M`;
@@ -415,8 +371,18 @@ function getCurrentMonthKey() {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
 }
 
-function renderUsage(usage, awsUsage = null, openaiUsage = null) {
+async function refreshUsage() {
+  const { usage, awsUsage, serverUsage } = await chrome.storage.local.get(["usage", "awsUsage", "serverUsage"]);
+  renderUsage(usage, awsUsage, serverUsage);
+}
+
+function renderUsage(usage, awsUsage = null, serverUsage = null) {
   const month = getCurrentMonthKey();
+  const isServer = activeProvider === "openai-compat";
+  neuralMeter.classList.toggle("hidden", isServer);
+  guardTitle.textContent = isServer ? "Usage guard:" : "Free Tier Protection:";
+  guardLabel.textContent = isServer ? "Stop at the monthly limit I set in Setup" : "Guard against estimated paid usage";
+  usageCaption.textContent = isServer ? "Your own server this month" : "Monthly free-tier estimate";
   usageMonth.textContent = month;
 
   if (activeProvider === "amazon") {
@@ -431,13 +397,10 @@ function renderUsage(usage, awsUsage = null, openaiUsage = null) {
   }
 
   if (activeProvider === "openai-compat") {
-    const cur = openaiUsage && openaiUsage.month === month ? openaiUsage : { chars: 0, estimatedUsd: 0 };
-    if (stdLimitLabel) stdLimitLabel.textContent = "OpenAI Est. Spend ($5 cap)";
-    if (neuralLimitLabel) neuralLimitLabel.textContent = "OpenAI Characters This Month";
-    stdUsageText.textContent = `$${(cur.estimatedUsd || 0).toFixed(2)} / $5.00`;
-    stdUsageBar.style.width = `${Math.min(100, ((cur.estimatedUsd || 0) / 5.0) * 100)}%`;
-    neuralUsageText.textContent = `${formatChars(cur.chars || 0)} chars`;
-    neuralUsageBar.style.width = `${Math.min(100, ((cur.chars || 0) / 333_000) * 100)}%`;
+    const chars = serverUsage?.month === month ? serverUsage.chars : 0;
+    stdLimitLabel.textContent = serverMonthlyLimit ? "Characters (your limit)" : "Characters sent";
+    stdUsageText.textContent = serverMonthlyLimit ? `${formatChars(chars)} / ${formatChars(serverMonthlyLimit)}` : formatChars(chars);
+    stdUsageBar.style.width = serverMonthlyLimit ? `${Math.min(100, (chars / serverMonthlyLimit) * 100)}%` : "0%";
     return;
   }
 
@@ -1115,13 +1078,36 @@ async function playVoiceSample(languageCode, voiceName, fromHover = false) {
     type: "SPEAK_TEXT",
     text: phrase.text,
     isSample: true,
+    fromHover, // hovering may play a sample but never opens a tab
     voiceOverride: { provider: activeProvider, languageCode, voiceName }
   });
   if (!res?.ok && res?.error) {
     orbMotion.tapHoldUntil = 0;
     currentIsHoverAutoplay = false;
     activeHoverVoiceKey = null;
+    if (fromHover) {
+      renderPlaybackState({ status: "idle", isSample: false, totalChunks: 0, chunkIndex: 0, preview: "" });
+      previewText.textContent = res.error;
+    } else {
+      renderPlaybackState({ status: "error", error: res.error, totalChunks: 0, chunkIndex: 0, preview: "" });
+    }
+  }
+}
+
+// Speed and pitch are switched off for voices that ignore them
+function syncVoiceControls() {
+  const controls = voiceControls(activeProvider, selectedVoiceVal.split("|")[1]);
+  speedSlider.disabled = !controls.speed;
+  speedNote.classList.toggle("hidden", controls.speed);
+  pitchSlider.disabled = !controls.pitch;
+  pitchNote.classList.toggle("hidden", controls.pitch);
+}
+
+function showReadResult(res) {
+  if (!res?.ok && res?.error) {
     renderPlaybackState({ status: "error", error: res.error, totalChunks: 0, chunkIndex: 0, preview: "" });
+  } else if (res?.staged) {
+    previewText.textContent = "Nothing sent yet. Check the player on the page and press ▶ there to send it.";
   }
 }
 
@@ -1236,18 +1222,14 @@ readSelectionBtn.addEventListener("click", async () => {
   nudgeHeroOrb(0.75);
   currentIsHoverAutoplay = false;
   const res = await chrome.runtime.sendMessage({ type: "READ_ACTIVE_TAB", selectionOnly: true });
-  if (!res?.ok && res?.error) {
-    renderPlaybackState({ status: "error", error: res.error, totalChunks: 0, chunkIndex: 0, preview: "" });
-  }
+  showReadResult(res);
 });
 
 readPageBtn.addEventListener("click", async () => {
   nudgeHeroOrb(0.75);
   currentIsHoverAutoplay = false;
   const res = await chrome.runtime.sendMessage({ type: "READ_ACTIVE_TAB", selectionOnly: false });
-  if (!res?.ok && res?.error) {
-    renderPlaybackState({ status: "error", error: res.error, totalChunks: 0, chunkIndex: 0, preview: "" });
-  }
+  showReadResult(res);
 });
 
 polishReadBtn.addEventListener("click", async () => {
@@ -1258,9 +1240,7 @@ polishReadBtn.addEventListener("click", async () => {
   if (labelSpan) labelSpan.textContent = "Polishing with Gemini…";
   try {
     const res = await chrome.runtime.sendMessage({ type: "POLISH_AND_READ_TAB" });
-    if (!res?.ok && res?.error) {
-      renderPlaybackState({ status: "error", error: res.error, totalChunks: 0, chunkIndex: 0, preview: "" });
-    }
+    showReadResult(res);
   } finally {
     polishReadBtn.disabled = false;
     if (labelSpan) labelSpan.textContent = "Polish with Gemini & Read Selection";
@@ -1277,7 +1257,7 @@ function shortVoiceTierTag(voiceName, voiceObj = null) {
     if (eng === "standard") return "Standard";
     return "Neural";
   }
-  if (voiceObj?.provider === "openai-compat" || activeProvider === "openai-compat") return "OpenAI";
+  if (voiceObj?.provider === "openai-compat" || activeProvider === "openai-compat") return "Own server";
   const lower = (voiceName || "").toLowerCase();
   if (lower.includes("chirp3-hd") || /-chirp\d*-hd-/.test(lower) || lower.includes("chirp")) return "Chirp3 HD";
   if (lower.includes("neural2")) return "Neural2";
@@ -1325,6 +1305,7 @@ function populatePopupVoices(voiceList, selectedVal) {
 }
 
 function syncPopupVoiceOrb() {
+  syncVoiceControls();
   if (!popupVoiceOrb || !selectedVoiceVal) return;
   const [, voiceName] = selectedVoiceVal.split("|");
   const active = getSelectedVoiceObject();
@@ -1357,18 +1338,21 @@ function syncPickerFilterChrome() {
   if (voiceSearchInput) {
     const count = allPopupVoices.length;
     if (activeProvider === "openai-compat") {
-      voiceSearchInput.placeholder = `Search ${count} OpenAI voices (e.g. Nova, Warm, Female)…`;
+      voiceSearchInput.placeholder = `Search ${count} ${count === 1 ? "voice" : "voices"}…`;
     } else if (activeProvider === "amazon") {
-      voiceSearchInput.placeholder = `Search ${count} Amazon Polly voices (e.g. Ruth, Neural, UK)…`;
+      voiceSearchInput.placeholder = `Search ${count} voices (e.g. Ruth)…`;
     } else {
-      voiceSearchInput.placeholder = `Search ${count} Google voices (e.g. Neural2, GB, Female)…`;
+      voiceSearchInput.placeholder = `Search ${count} voices (e.g. Neural2)…`;
     }
   }
   if (voiceFilterPills) {
     if (activeProvider === "openai-compat") {
       voiceFilterPills.classList.add("hidden");
+      voiceGenderPills?.classList.add("hidden");
+      activeGenderFilter = "all";
     } else {
       voiceFilterPills.classList.remove("hidden");
+      voiceGenderPills?.classList.remove("hidden");
       const wavenetPill = voiceFilterPills.querySelector('[data-filter="wavenet"]');
       const neuralPill = voiceFilterPills.querySelector('[data-filter="neural2"]');
       const chirpPill = voiceFilterPills.querySelector('[data-filter="chirp3"]');
@@ -1466,7 +1450,8 @@ function renderVoicePickerGrid() {
     meta.className = "picker-row-meta";
     const nameEl = document.createElement("div");
     nameEl.className = "picker-row-name";
-    nameEl.textContent = formatCleanVoiceName(v.name, v.gender || v.ssmlGender || "");
+    const isServerVoice = v.provider === "openai-compat"; // show the server's own names unchanged
+    nameEl.textContent = isServerVoice ? v.name : formatCleanVoiceName(v.name, v.gender || v.ssmlGender || "");
     nameEl.title = v.name;
 
     const subEl = document.createElement("div");
@@ -1475,7 +1460,7 @@ function renderVoicePickerGrid() {
     const genderLabel = rawGender === "male" ? "Male" : (rawGender === "female" ? "Female" : "");
     const regionCode = (v.languageCode || "").replace(/^en-/i, "");
     const regionText = document.createElement("span");
-    regionText.textContent = genderLabel ? `${regionCode} · ${genderLabel}` : regionCode;
+    regionText.textContent = isServerVoice ? "" : (genderLabel ? `${regionCode} · ${genderLabel}` : regionCode);
     const tierTag = document.createElement("span");
     tierTag.className = "picker-tier-tag";
     tierTag.textContent = shortVoiceTierTag(v.name, v);
@@ -1537,9 +1522,9 @@ function renderVoicePickerGrid() {
       syncPopupVoiceOrb();
       closeVoicePicker();
       if (activeProvider === "amazon") {
-        await chrome.storage.local.set({ awsLanguageCode: v.languageCode, awsVoiceName: v.name, languageCode: v.languageCode, voiceName: v.name });
+        await chrome.storage.local.set({ awsLanguageCode: v.languageCode, awsVoiceName: v.name });
       } else if (activeProvider === "openai-compat") {
-        await chrome.storage.local.set({ customVoice: v.name, voiceName: v.name });
+        await chrome.storage.local.set({ customVoice: v.name });
       } else {
         await chrome.storage.local.set({ languageCode: v.languageCode, voiceName: v.name });
       }
@@ -1776,17 +1761,19 @@ autoSendToggle.addEventListener("change", async () => {
 chrome.runtime.onMessage.addListener((msg) => {
   if (msg?.type === "PLAYBACK_STATE" && msg.state) {
     renderPlaybackState(msg.state);
-    chrome.storage.local.get("usage").then(({ usage }) => renderUsage(usage));
+    refreshUsage();
   }
 });
 
 async function init() {
-  const data = await chrome.storage.local.get([
+  await leaveOpenAI().catch(() => {});
+  await showMoveNotice(moveNoticeBox);
+  const data = await storeGet([
+    "serverMonthlyLimit",
     "apiKey",
     "ttsProvider",
     "customApiBaseUrl",
     "customApiKey",
-    "customModel",
     "customVoice",
     "awsAccessKeyId",
     "awsSecretAccessKey",
@@ -1799,7 +1786,7 @@ async function init() {
     "pitch",
     "usage",
     "awsUsage",
-    "openaiUsage",
+    "serverUsage",
     "freeTierLimits",
     "freeTierGuard",
     "autoSendContextMenu",
@@ -1820,10 +1807,6 @@ async function init() {
     : (data.ttsProvider === "amazon" ? "amazon" : "google");
   if (providerSelect) providerSelect.value = activeProvider;
   if (customProviderFields) customProviderFields.classList.toggle("hidden", activeProvider !== "openai-compat");
-  if (customBaseUrlInput) customBaseUrlInput.value = data.customApiBaseUrl || "https://api.openai.com/v1";
-  if (customApiKeyInput) customApiKeyInput.value = data.customApiKey || "";
-  if (customModelInput) customModelInput.value = data.customModel || "tts-1";
-  if (customVoiceInput) customVoiceInput.value = data.customVoice || "nova";
 
   if (data.freeTierLimits && Number(data.freeTierLimits.standardLimit) > 0) {
     effectiveLimits = data.freeTierLimits;
@@ -1839,10 +1822,11 @@ async function init() {
 
   const hasAnyProvider =
     Boolean((data.apiKey || "").trim()) ||
-    Boolean((data.customApiKey || "").trim()) ||
-    /^https?:\/\/(localhost|127\.0\.0\.1)/i.test(data.customApiBaseUrl || "") ||
+    !serverAddress(data.customApiBaseUrl).error ||
     Boolean((data.awsAccessKeyId || "").trim() && (data.awsSecretAccessKey || "").trim());
   hasConfiguredKey = hasAnyProvider;
+  serverMonthlyLimit = Number(data.serverMonthlyLimit) || 0;
+  if (data.secretErrors.length > 0) unconfiguredView.querySelector(".prompt").textContent = UNREADABLE_KEY_MESSAGE;
   if (!hasAnyProvider) {
     unconfiguredView.classList.remove("hidden");
     configuredView.classList.add("hidden");
@@ -1870,10 +1854,10 @@ async function init() {
 
   // Quietly refresh adaptive free-tier limits & live voices once per 24h in background
   if (chrome.runtime.id) {
-    chrome.runtime.sendMessage({ type: "SYNC_FREE_TIER_LIMITS" }).then((lres) => {
+    if (activeProvider !== "openai-compat") chrome.runtime.sendMessage({ type: "SYNC_FREE_TIER_LIMITS" }).then((lres) => {
       if (lres?.limits) {
         effectiveLimits = lres.limits;
-        renderUsage(data.usage, data.awsUsage, data.openaiUsage);
+        refreshUsage();
       }
     }).catch(() => {});
 

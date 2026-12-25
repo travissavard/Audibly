@@ -1,8 +1,9 @@
 {
   "manifest_version": 3,
-  "name": "Audibly — Read Aloud for Google Cloud TTS",
-  "version": "1.1.0",
-  "description": "Guided setup for Google Cloud TTS, OpenAI Voices, and Amazon Polly—with one-click right-click read-aloud and on-device Gemini polishing.",
+  "name": "Audibly — Read Aloud for Google Cloud™ TTS",
+  "version": "1.1.3",
+  "description": "Reads selected text or whole pages aloud with your own Google Cloud or Amazon Polly key, or your own OpenAI-compatible server.",
+  "minimum_chrome_version": "116",
   "permissions": [
     "contextMenus",
     "storage",
@@ -11,13 +12,9 @@
     "scripting"
   ],
   "host_permissions": [
-    "https://texttospeech.googleapis.com/*",
-    "https://api.openai.com/*",
-    "https://polly.*.amazonaws.com/*",
-    "https://raw.githubusercontent.com/travissavard/Audibly/*"
+    "https://texttospeech.googleapis.com/*"
   ],
   "optional_host_permissions": [
-    "https://console.cloud.google.com/*",
     "https://*/*",
     "http://localhost/*"
   ],
@@ -26,7 +23,7 @@
   },
   "action": {
     "default_popup": "popup.html",
-    "default_title": "Audibly — Google TTS Reader",
+    "default_title": "Audibly",
     "default_icon": {
       "16": "icons/icon16.png",
       "48": "icons/icon48.png",

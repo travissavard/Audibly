@@ -5,6 +5,7 @@ const testVoiceBtn = document.getElementById("testVoiceBtn");
 const clearKeyBtn = document.getElementById("clearKeyBtn");
 const statusMsg = document.getElementById("statusMsg");
 const missingNotice = document.getElementById("missingNotice");
+const moveNoticeBox = document.getElementById("moveNotice");
 
 // --- Hosted Demo Voice Audio (14 voices x 10 phrases = 140 MP3s) ---
 // Set this to your public Google Cloud Storage or Firebase Storage bucket URL after running scripts/generate-demos.mjs
@@ -394,11 +395,11 @@ function createVoiceRowElement(voice, idx) {
         return;
       }
 
-      const { apiKey } = await chrome.storage.local.get("apiKey");
+      const { apiKey } = await storeGet(["apiKey"]);
       if (!apiKey) {
         controller.stopVisuals();
         showVoicePreviewStatus(
-          "Hosted demo bucket isn't configured yet—save your Google Cloud API key in Step 4 to preview live voices, or upload the demos via scripts/generate-demos.mjs.",
+          "Save your Google Cloud API key in Step 4 first, then you can preview any voice here.",
           "info"
         );
         return;
@@ -407,7 +408,7 @@ function createVoiceRowElement(voice, idx) {
       const res = await chrome.runtime.sendMessage({
         type: "SPEAK_TEXT",
         text: phrase.text,
-        voiceOverride: { languageCode: voice.languageCode, voiceName: voice.name }
+        voiceOverride: { provider: "google", languageCode: voice.languageCode, voiceName: voice.name }
       });
 
       const elapsed = Date.now() - startedAt;
@@ -433,6 +434,7 @@ function createVoiceRowElement(voice, idx) {
   row.addEventListener("click", (e) => {
     if (e.target.closest(".play-wrap")) return;
     selectThisVoice();
+    storeSet({ ttsProvider: "google" }).then(() => showMoveNotice(moveNoticeBox));
   });
 
   const startHold = () => {
@@ -539,7 +541,8 @@ async function init() {
     missingNotice.classList.remove("hidden");
   }
 
-  const { apiKey, cachedFreeVoices, voiceName } = await chrome.storage.local.get(["apiKey", "cachedFreeVoices", "voiceName"]);
+  const { apiKey, cachedFreeVoices, voiceName, secretErrors } = await storeGet(["apiKey", "cachedFreeVoices", "voiceName"]);
+  navigator.storage?.persist?.().catch(() => {}); // asks Chrome not to evict the encryption key
   if (voiceName) selectedVoiceName = voiceName;
   if (window.AudiblyVoices && Array.isArray(cachedFreeVoices) && cachedFreeVoices.length > 0) {
     allFreeVoices = cachedFreeVoices;
@@ -549,6 +552,8 @@ async function init() {
     apiKeyInput.value = apiKey;
     setConfiguredUI(true);
     showStatus("API key is saved and ready to use.", "success");
+  } else if (secretErrors.length > 0) {
+    showStatus(UNREADABLE_KEY_MESSAGE, "error");
   }
 }
 
@@ -579,7 +584,8 @@ saveKeyBtn.addEventListener("click", async () => {
       return;
     }
 
-    await chrome.storage.local.set({ apiKey: key });
+    await storeSet({ apiKey: key, ttsProvider: "google" });
+    await showMoveNotice(moveNoticeBox);
     if (window.AudiblyVoices && Array.isArray(result.voices) && result.voices.length > 0) {
       allFreeVoices = window.AudiblyVoices.mergeWithLiveVoices(result.voices);
       await chrome.storage.local.set({ cachedFreeVoices: allFreeVoices });
@@ -605,10 +611,11 @@ testVoiceBtn.addEventListener("click", async () => {
   try {
     const res = await chrome.runtime.sendMessage({
       type: "SPEAK_TEXT",
-      text: "Hello! Audibly is connected to your Google Cloud Text-to-Speech API and ready to read aloud."
+      text: "Hello! Audibly is connected to your Google Cloud Text-to-Speech API and ready to read aloud.",
+      voiceOverride: { provider: "google" }
     });
     if (res?.ok) {
-      showStatus("Playing test audio! You can now highlight any text on a webpage, right-click, and choose 'Read selected text aloud'.", "success");
+      showStatus("Playing test audio! You can now highlight any text on a webpage, right-click, and choose 'Read selection'.", "success");
     } else {
       showStatus(res?.error || "Test failed.", "error");
     }
@@ -620,7 +627,7 @@ testVoiceBtn.addEventListener("click", async () => {
 });
 
 clearKeyBtn.addEventListener("click", async () => {
-  await chrome.storage.local.remove("apiKey");
+  await storeSet({ apiKey: "" });
   apiKeyInput.value = "";
   setConfiguredUI(false);
   showStatus("API key removed from local storage.", "info");
@@ -682,206 +689,15 @@ const lightbox = document.getElementById("lightbox");
 const lightboxImg = document.getElementById("lightboxImg");
 const lightboxClose = document.getElementById("lightboxClose");
 
-// --- Optional Assisted Setup (Auto-Walkthrough) ---
-
-const aiStatusBadge = document.getElementById("aiStatusBadge");
-const closeTabCheckbox = document.getElementById("closeTabCheckbox");
-const startAssistedBtn = document.getElementById("startAssistedBtn");
-const stopAssistedBtn = document.getElementById("stopAssistedBtn");
-const copyGeminiPromptBtn = document.getElementById("copyGeminiPromptBtn");
-const assistedStatusMsg = document.getElementById("assistedStatusMsg");
-const assistedLogBox = document.getElementById("assistedLogBox");
-
-function showAssistedStatus(text, type = "info") {
-  assistedStatusMsg.textContent = text;
-  assistedStatusMsg.className = `status ${type}`;
-  assistedStatusMsg.classList.remove("hidden");
-}
-
-function renderAssistedLogs(logs) {
-  if (!Array.isArray(logs) || logs.length === 0) {
-    assistedLogBox.classList.add("hidden");
-    return;
-  }
-  assistedLogBox.innerHTML = "";
-  for (const item of logs) {
-    const line = document.createElement("div");
-    if (item.isError) line.className = "log-err";
-    line.textContent = `[${item.ts}] ${item.message}`;
-    assistedLogBox.appendChild(line);
-  }
-  assistedLogBox.classList.remove("hidden");
-  assistedLogBox.scrollTop = assistedLogBox.scrollHeight;
-}
-
-function renderAssistedState(state) {
-  if (!state) return;
-  const running = Boolean(state.running);
-  startAssistedBtn.disabled = running;
-  stopAssistedBtn.classList.toggle("hidden", !running);
-
-  if (state.message) {
-    const type =
-      state.status === "done" ? "success" :
-      state.status === "error" ? "error" : "info";
-    showAssistedStatus(state.message, type);
-  }
-
-  renderAssistedLogs(state.logs);
-
-  if (state.status === "done") {
-    // Refresh Step 4 key field automatically
-    chrome.storage.local.get("apiKey").then(({ apiKey }) => {
-      if (apiKey) {
-        apiKeyInput.value = apiKey;
-        missingNotice.classList.add("hidden");
-        setConfiguredUI(true);
-        showStatus("API key saved via Assisted Setup! Click 'Test Voice' to try it.", "success");
-      }
-    });
-  }
-}
-
-async function initAssistedSetup() {
-  try {
-    const aiInfo = await chrome.runtime.sendMessage({ type: "CHECK_BUILTIN_AI" });
-    if (aiInfo?.availability === "available" || aiInfo?.availability === "readily") {
-      aiStatusBadge.textContent = "Chrome Built-in AI: Ready";
-      aiStatusBadge.classList.add("ready");
-    } else if (aiInfo?.availability === "downloadable" || aiInfo?.availability === "after-download") {
-      aiStatusBadge.textContent = "Chrome AI: Downloadable (DOM fallback ready)";
-    } else {
-      aiStatusBadge.textContent = "Guided DOM Mode (Chrome AI unavailable)";
-    }
-  } catch {
-    aiStatusBadge.textContent = "Guided DOM Mode";
-  }
-
-  const res = await chrome.runtime.sendMessage({ type: "ASSISTED_SETUP_GET_STATE" });
-  if (res?.state?.running || res?.state?.message) {
-    renderAssistedState(res.state);
-  }
-}
-
-const stepScopeModal = document.getElementById("stepScopeModal");
-const stepScopeSubtitle = document.getElementById("stepScopeSubtitle");
-const scopeFromHereBtn = document.getElementById("scopeFromHereBtn");
-const scopeSingleBtn = document.getElementById("scopeSingleBtn");
-const cancelScopeModalBtn = document.getElementById("cancelScopeModalBtn");
-
-const assistedConfirmModal = document.getElementById("assistedConfirmModal");
-const confirmScopeLabel = document.getElementById("confirmScopeLabel");
-const cancelAssistedModalBtn = document.getElementById("cancelAssistedModalBtn");
-const confirmAssistedModalBtn = document.getElementById("confirmAssistedModalBtn");
-
 const apiTermsModal = document.getElementById("apiTermsModal");
 const openApiTermsBtn = document.getElementById("openApiTermsBtn");
 const ackApiTermsBtn = document.getElementById("ackApiTermsBtn");
-
-let pendingAssistedRequest = { startStep: 1, mode: "from_here", label: "All steps (1–4)" };
-
-function closeScopeModal() {
-  stepScopeModal.classList.add("hidden");
-}
-
-function closeAssistedConfirmModal() {
-  assistedConfirmModal.classList.add("hidden");
-}
 
 function closeApiTermsModal() {
   apiTermsModal.classList.add("hidden");
 }
 
-function openGeminiConfirmModal(startStep, mode, stepTitle) {
-  const label =
-    mode === "single"
-      ? `${stepTitle} (this block only)`
-      : startStep === 1
-        ? "All steps (1–4)"
-        : `${stepTitle} & all following blocks`;
-  pendingAssistedRequest = { startStep, mode, label };
-  confirmScopeLabel.textContent = label;
-  assistedConfirmModal.classList.remove("hidden");
-}
-
-// Top "Allow & Run Assisted Setup" runs all steps from Step 1
-startAssistedBtn.addEventListener("click", () => {
-  openGeminiConfirmModal(1, "from_here", "Step 1");
-});
-
-// Per-step Play buttons open the 2-option Scope Modal ("This & After" vs "This Only")
-document.querySelectorAll(".step-play-btn").forEach((btn) => {
-  btn.addEventListener("click", () => {
-    const stepNum = Number(btn.dataset.step) || 1;
-    const stepTitle = btn.dataset.stepTitle || `Step ${stepNum}`;
-    pendingAssistedRequest = { startStep: stepNum, mode: "single", label: stepTitle, stepTitle };
-    stepScopeSubtitle.textContent = `Selected: ${stepTitle}`;
-    // Hide "This & After" on Step 4 since there are no blocks after Step 4
-    scopeFromHereBtn.classList.toggle("hidden", stepNum >= 4);
-    stepScopeModal.classList.remove("hidden");
-  });
-});
-
-scopeFromHereBtn.addEventListener("click", () => {
-  const { startStep, stepTitle } = pendingAssistedRequest;
-  closeScopeModal();
-  openGeminiConfirmModal(startStep, "from_here", stepTitle || `Step ${startStep}`);
-});
-
-scopeSingleBtn.addEventListener("click", () => {
-  const { startStep, stepTitle } = pendingAssistedRequest;
-  closeScopeModal();
-  openGeminiConfirmModal(startStep, "single", stepTitle || `Step ${startStep}`);
-});
-
-cancelScopeModalBtn.addEventListener("click", closeScopeModal);
-stepScopeModal.addEventListener("click", (e) => {
-  if (e.target === stepScopeModal) closeScopeModal();
-});
-
-cancelAssistedModalBtn.addEventListener("click", closeAssistedConfirmModal);
-assistedConfirmModal.addEventListener("click", (e) => {
-  if (e.target === assistedConfirmModal) closeAssistedConfirmModal();
-});
-
-confirmAssistedModalBtn.addEventListener("click", async () => {
-  const { startStep, mode } = pendingAssistedRequest;
-  closeAssistedConfirmModal();
-
-  // Step 4 only does not need console.cloud.google.com permission
-  if (startStep !== 4) {
-    showAssistedStatus("Requesting temporary permission for console.cloud.google.com…", "info");
-    try {
-      const granted = await chrome.permissions.request({
-        origins: ["https://console.cloud.google.com/*"]
-      });
-      if (!granted) {
-        showAssistedStatus("Permission declined. You can follow the manual steps below anytime.", "info");
-        return;
-      }
-    } catch (err) {
-      showAssistedStatus(`Could not request permission: ${err.message}`, "error");
-      return;
-    }
-  }
-
-  try {
-    const res = await chrome.runtime.sendMessage({
-      type: "ASSISTED_SETUP_START",
-      closeTabWhenDone: closeTabCheckbox.checked,
-      startStep,
-      mode
-    });
-
-    if (!res?.ok && res?.error) {
-      showAssistedStatus(res.error, "error");
-    }
-  } catch (err) {
-    showAssistedStatus(`Could not start assisted setup: ${err.message}`, "error");
-  }
-});
-
-// Separate Startup API Costs & Google Terms modal
+// Startup API Costs & Google Terms modal
 openApiTermsBtn.addEventListener("click", () => {
   apiTermsModal.classList.remove("hidden");
 });
@@ -891,8 +707,14 @@ ackApiTermsBtn.addEventListener("click", async () => {
   closeApiTermsModal();
 });
 
+// Until the notice is accepted once, it can only be closed with its button
+async function dismissApiTermsModalIfAccepted() {
+  const { apiTermsAcknowledged } = await chrome.storage.local.get("apiTermsAcknowledged");
+  if (apiTermsAcknowledged) closeApiTermsModal();
+}
+
 apiTermsModal.addEventListener("click", (e) => {
-  if (e.target === apiTermsModal) closeApiTermsModal();
+  if (e.target === apiTermsModal) dismissApiTermsModalIfAccepted();
 });
 
 async function checkStartupApiTermsNotice() {
@@ -901,27 +723,6 @@ async function checkStartupApiTermsNotice() {
     apiTermsModal.classList.remove("hidden");
   }
 }
-
-stopAssistedBtn.addEventListener("click", async () => {
-  await chrome.runtime.sendMessage({ type: "ASSISTED_SETUP_STOP" });
-});
-
-copyGeminiPromptBtn.addEventListener("click", async () => {
-  const prompt =
-    "Open https://console.cloud.google.com/apis/library/texttospeech.googleapis.com, enable the Cloud Text-to-Speech API on my selected project, then go to APIs & Services > Credentials, click '+ Create credentials' > 'API key', restrict the API key to only 'Cloud Text-to-Speech API' (leave Application restrictions as None), click Create, and show me the created API key so I can paste it into Audibly.";
-  try {
-    await navigator.clipboard.writeText(prompt);
-    showAssistedStatus("Copied! Paste this into Chrome's Gemini side panel if you'd like Gemini in Chrome to walk through it.", "success");
-  } catch {
-    showAssistedStatus("Could not copy to clipboard automatically.", "error");
-  }
-});
-
-chrome.runtime.onMessage.addListener((msg) => {
-  if (msg?.type === "ASSISTED_SETUP_STATUS" && msg.state) {
-    renderAssistedState(msg.state);
-  }
-});
 
 document.addEventListener("click", (e) => {
   const img = e.target.closest(".guide-img");
@@ -1009,41 +810,37 @@ async function initSetupSettings() {
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
     if (!lightbox.classList.contains("hidden")) closeLightbox();
-    if (!stepScopeModal.classList.contains("hidden")) closeScopeModal();
-    if (!assistedConfirmModal.classList.contains("hidden")) closeAssistedConfirmModal();
-    if (!apiTermsModal.classList.contains("hidden")) closeApiTermsModal();
+    if (!apiTermsModal.classList.contains("hidden")) dismissApiTermsModalIfAccepted();
     if (!voiceScriptPopover.classList.contains("hidden")) closeScriptPopover();
     if (setupSettingsModal && !setupSettingsModal.classList.contains("hidden")) closeSetupSettingsModal();
   }
 });
 
 // =========================================================================
-// Multi-Provider Setup (Google Cloud TTS · OpenAI Voices · Amazon Polly)
+// Multi-Provider Setup (Google Cloud TTS · Amazon Polly · the user's own server)
 // =========================================================================
 
 const providerChooser = document.getElementById("providerChooser");
 const googleProviderPane = document.getElementById("googleProviderPane");
-const openaiProviderPane = document.getElementById("openaiProviderPane");
+const serverProviderPane = document.getElementById("serverProviderPane");
 const amazonProviderPane = document.getElementById("amazonProviderPane");
 const googleProviderStatus = document.getElementById("googleProviderStatus");
-const openaiProviderStatus = document.getElementById("openaiProviderStatus");
+const serverProviderStatus = document.getElementById("serverProviderStatus");
 const amazonProviderStatus = document.getElementById("amazonProviderStatus");
 
-// OpenAI Setup DOM
-const openaiVoiceSearch = document.getElementById("openaiVoiceSearch");
-const openaiFilterPills = document.getElementById("openaiFilterPills");
-const openaiVoiceList = document.getElementById("openaiVoiceList");
-const openaiVoicePreviewStatus = document.getElementById("openaiVoicePreviewStatus");
-const openaiKeyInput = document.getElementById("openaiKeyInput");
-const toggleOpenaiKeyBtn = document.getElementById("toggleOpenaiKeyBtn");
-const openaiModelSelect = document.getElementById("openaiModelSelect");
-const openaiSpendCapInput = document.getElementById("openaiSpendCapInput");
-const openaiBaseUrlInput = document.getElementById("openaiBaseUrlInput");
-const saveOpenaiKeyBtn = document.getElementById("saveOpenaiKeyBtn");
-const testOpenaiVoiceBtn = document.getElementById("testOpenaiVoiceBtn");
-const clearOpenaiKeyBtn = document.getElementById("clearOpenaiKeyBtn");
-const openaiStatusMsg = document.getElementById("openaiStatusMsg");
-const copyOpenaiPromptBtn = document.getElementById("copyOpenaiPromptBtn");
+// Own Server Setup DOM
+const serverAddressInput = document.getElementById("serverAddressInput");
+const serverKeyInput = document.getElementById("serverKeyInput");
+const toggleServerKeyBtn = document.getElementById("toggleServerKeyBtn");
+const serverVoiceInput = document.getElementById("serverVoiceInput");
+const serverModelInput = document.getElementById("serverModelInput");
+const serverLimitInput = document.getElementById("serverLimitInput");
+const saveServerBtn = document.getElementById("saveServerBtn");
+const testServerBtn = document.getElementById("testServerBtn");
+const removeServerBtn = document.getElementById("removeServerBtn");
+const serverStatusMsg = document.getElementById("serverStatusMsg");
+const oldKeyCard = document.getElementById("oldKeyCard");
+const oldKeyMsg = document.getElementById("oldKeyMsg");
 
 // Amazon Polly Setup DOM
 const amazonVoiceSearch = document.getElementById("amazonVoiceSearch");
@@ -1060,9 +857,8 @@ const clearAwsKeysBtn = document.getElementById("clearAwsKeysBtn");
 const awsStatusMsg = document.getElementById("awsStatusMsg");
 const copyAmazonPromptBtn = document.getElementById("copyAmazonPromptBtn");
 
-let activeOpenaiFilter = "all";
 let activeAmazonFilter = "all";
-let selectedOpenaiVoice = "nova";
+let savedServer = { address: "", key: "", origin: "" };
 let selectedAmazonVoice = "polly:neural:Joanna";
 let cachedAmazonSetupVoices = [];
 
@@ -1074,12 +870,12 @@ function showProviderMsg(el, text, type = "info") {
 }
 
 function setProviderTab(provider) {
-  const p = provider === "openai" || provider === "openai-compat"
-    ? "openai"
+  const p = provider === "server" || provider === "openai-compat"
+    ? "server"
     : (provider === "amazon" ? "amazon" : "google");
 
   if (googleProviderPane) googleProviderPane.classList.toggle("hidden", p !== "google");
-  if (openaiProviderPane) openaiProviderPane.classList.toggle("hidden", p !== "openai");
+  if (serverProviderPane) serverProviderPane.classList.toggle("hidden", p !== "server");
   if (amazonProviderPane) amazonProviderPane.classList.toggle("hidden", p !== "amazon");
 
   if (providerChooser) {
@@ -1092,15 +888,15 @@ function setProviderTab(provider) {
 }
 
 async function refreshProviderStatusBadges() {
-  const data = await chrome.storage.local.get([
+  const data = await storeGet([
     "apiKey",
-    "customApiKey",
     "customApiBaseUrl",
+    "customVoice",
     "awsAccessKeyId",
     "awsSecretAccessKey"
   ]);
   const hasGoogle = Boolean((data.apiKey || "").trim());
-  const hasOpenai = Boolean((data.customApiKey || "").trim()) || /^https?:\/\/(localhost|127\.0\.0\.1)/i.test(data.customApiBaseUrl || "");
+  const hasServer = Boolean(data.customVoice) && !serverAddress(data.customApiBaseUrl).error;
   const hasAmazon = Boolean((data.awsAccessKeyId || "").trim() && (data.awsSecretAccessKey || "").trim());
 
   const applyPill = (el, connected) => {
@@ -1109,7 +905,7 @@ async function refreshProviderStatusBadges() {
     el.classList.toggle("connected", connected);
   };
   applyPill(googleProviderStatus, hasGoogle);
-  applyPill(openaiProviderStatus, hasOpenai);
+  applyPill(serverProviderStatus, hasServer);
   applyPill(amazonProviderStatus, hasAmazon);
 }
 
@@ -1127,7 +923,7 @@ function buildSimpleProviderVoiceRow(voice, isSelected, onSelect, onPlayPhrase) 
     : voice.name;
   const subLabel = voice.provider === "amazon"
     ? `${(voice.languageCode || "en-US").replace("en-", "")} · ${voice.gender || ""} · ${(voice.engine || "neural").toUpperCase()}`
-    : `${voice.gender || ""} · ${voice.desc || "OpenAI Speech"}`;
+    : (voice.gender || "");
 
   row.innerHTML = `
     <img src="${orbSrc}" alt="" class="voice-orb">
@@ -1179,52 +975,37 @@ function buildSimpleProviderVoiceRow(voice, isSelected, onSelect, onPlayPhrase) 
   return row;
 }
 
-function renderOpenaiVoiceList() {
-  if (!openaiVoiceList || !window.AudiblyVoices) return;
-  const list = window.AudiblyVoices.OPENAI_PRESET_VOICES || [];
-  const q = (openaiVoiceSearch?.value || "").trim().toLowerCase();
-  const filtered = list.filter((v) => {
-    if (activeOpenaiFilter !== "all" && (v.gender || "") !== activeOpenaiFilter) return false;
-    if (q) {
-      return `${v.name} ${v.gender || ""} ${v.desc || ""}`.toLowerCase().includes(q);
-    }
-    return true;
-  });
+function fillSuggestions(id, names) {
+  document.getElementById(id).replaceChildren(...(names || []).map((name) => {
+    const option = document.createElement("option");
+    option.value = name;
+    return option;
+  }));
+}
 
-  openaiVoiceList.innerHTML = "";
-  for (const v of filtered) {
-    const row = buildSimpleProviderVoiceRow(
-      v,
-      v.name === selectedOpenaiVoice,
-      async (voice) => {
-        selectedOpenaiVoice = voice.name;
-        await chrome.storage.local.set({ customVoice: voice.name, voiceName: voice.name, ttsProvider: "openai-compat" });
-        renderOpenaiVoiceList();
-      },
-      async (voice, phrase) => {
-        selectedOpenaiVoice = voice.name;
-        await chrome.storage.local.set({ customVoice: voice.name });
-        renderOpenaiVoiceList();
-        const stored = await chrome.storage.local.get(["customApiKey", "customApiBaseUrl"]);
-        const isLocal = /^https?:\/\/(localhost|127\.0\.0\.1)/i.test(stored.customApiBaseUrl || "");
-        if (!(stored.customApiKey || "").trim() && !isLocal) {
-          showProviderMsg(openaiVoicePreviewStatus, "Save your OpenAI API key in Step 3 below first to hear live OpenAI voice previews.", "info");
-          return;
-        }
-        showProviderMsg(openaiVoicePreviewStatus, `Playing OpenAI ${voice.name} — “${phrase.text}”`, "success");
-        const res = await chrome.runtime.sendMessage({
-          type: "SPEAK_TEXT",
-          text: phrase.text,
-          isSample: true,
-          voiceOverride: { provider: "openai-compat", languageCode: "en-US", voiceName: voice.name }
-        });
-        if (!res?.ok) {
-          showProviderMsg(openaiVoicePreviewStatus, res?.error || "Could not play OpenAI preview.", "error");
-        }
-      }
-    );
-    openaiVoiceList.appendChild(row);
-  }
+function showSavedServer(saved) {
+  const address = serverAddress(saved.customApiBaseUrl);
+  savedServer = { address: saved.customApiBaseUrl || "", key: saved.customApiKey || "", origin: address.origin || "" };
+  serverAddressInput.value = savedServer.address;
+  serverKeyInput.value = savedServer.key;
+  serverVoiceInput.value = saved.customVoice || "";
+  serverModelInput.value = saved.customModel || "";
+  serverLimitInput.value = saved.serverMonthlyLimit || "";
+  fillSuggestions("serverVoiceOptions", saved.cachedServerVoices);
+  fillSuggestions("serverModelOptions", saved.cachedServerModels);
+  testServerBtn.disabled = !(savedServer.origin && saved.customVoice);
+  removeServerBtn.classList.toggle("hidden", !savedServer.address);
+}
+
+// The old OpenAI key stays until the user removes it here or in the notice
+async function showOldKeyCard() {
+  const name = encName("oldOpenaiKey");
+  const stored = await chrome.storage.local.get(["oldOpenaiKey", name]);
+  oldKeyCard.classList.toggle("hidden", !stored.oldOpenaiKey && !stored[name]);
+}
+
+async function dropServerAccess(origin) {
+  if (origin) await chrome.permissions.remove({ origins: [origin] }).catch(() => {});
 }
 
 function renderAmazonVoiceList() {
@@ -1257,20 +1038,19 @@ function renderAmazonVoiceList() {
       v.name === selectedAmazonVoice,
       async (voice) => {
         selectedAmazonVoice = voice.name;
-        await chrome.storage.local.set({
+        await storeSet({
           awsVoiceName: voice.name,
           awsLanguageCode: voice.languageCode,
-          voiceName: voice.name,
-          languageCode: voice.languageCode,
           ttsProvider: "amazon"
         });
+        await showMoveNotice(moveNoticeBox);
         renderAmazonVoiceList();
       },
       async (voice, phrase) => {
         selectedAmazonVoice = voice.name;
         await chrome.storage.local.set({ awsVoiceName: voice.name, awsLanguageCode: voice.languageCode });
         renderAmazonVoiceList();
-        const stored = await chrome.storage.local.get(["awsAccessKeyId", "awsSecretAccessKey"]);
+        const stored = await storeGet(["awsAccessKeyId", "awsSecretAccessKey"]);
         if (!(stored.awsAccessKeyId || "").trim() || !(stored.awsSecretAccessKey || "").trim()) {
           showProviderMsg(amazonVoicePreviewStatus, "Save your AWS Polly keys in Step 4 below first to hear live Amazon Polly voice previews.", "info");
           return;
@@ -1329,107 +1109,127 @@ async function initMultiProviderSetup() {
     });
   });
 
-  // OpenAI filters & controls
-  openaiVoiceSearch?.addEventListener("input", renderOpenaiVoiceList);
-  openaiFilterPills?.addEventListener("click", (e) => {
-    const pill = e.target.closest(".filter-pill");
-    if (!pill) return;
-    activeOpenaiFilter = pill.dataset.filter || "all";
-    openaiFilterPills.querySelectorAll(".filter-pill").forEach((p) => p.classList.toggle("active", p === pill));
-    renderOpenaiVoiceList();
+  // Own server
+  toggleServerKeyBtn.addEventListener("click", () => {
+    const hidden = serverKeyInput.type === "password";
+    serverKeyInput.type = hidden ? "text" : "password";
+    toggleServerKeyBtn.textContent = hidden ? "Hide" : "Show";
   });
 
-  toggleOpenaiKeyBtn?.addEventListener("click", () => {
-    const hidden = openaiKeyInput.type === "password";
-    openaiKeyInput.type = hidden ? "text" : "password";
-    toggleOpenaiKeyBtn.textContent = hidden ? "Hide" : "Show";
-  });
-
-  saveOpenaiKeyBtn?.addEventListener("click", async () => {
-    const key = (openaiKeyInput?.value || "").trim();
-    const baseUrl = (openaiBaseUrlInput?.value || "https://api.openai.com/v1").trim().replace(/\/+$/, "");
-    const model = openaiModelSelect?.value || "tts-1";
-    const spendCap = Math.max(1, Number(openaiSpendCapInput?.value) || 5);
-
-    // If using a non-default base URL, request least-privilege host permission for that origin only
-    if (baseUrl !== "https://api.openai.com/v1" && chrome.permissions?.request) {
-      try {
-        const origin = new URL(baseUrl).origin;
-        const granted = await chrome.permissions.request({ origins: [`${origin}/*`] });
-        if (!granted) {
-          showProviderMsg(openaiStatusMsg, "Host permission was declined for your custom Base URL.", "error");
-          return;
-        }
-      } catch {
-        showProviderMsg(openaiStatusMsg, "Please enter a valid http(s) Base URL.", "error");
-        return;
-      }
+  // A saved key belongs to its server: do not carry it over to another address
+  serverAddressInput.addEventListener("change", () => {
+    if (savedServer.key && serverKeyInput.value === savedServer.key && serverAddress(serverAddressInput.value).origin !== savedServer.origin) {
+      serverKeyInput.value = "";
+      showProviderMsg(serverStatusMsg, "New address: enter the key for this server, if it needs one.", "info");
     }
+  });
 
-    saveOpenaiKeyBtn.disabled = true;
-    showProviderMsg(openaiStatusMsg, "Verifying OpenAI API key…", "info");
+  saveServerBtn.addEventListener("click", async () => {
+    const address = serverAddress(serverAddressInput.value);
+    if (address.error) {
+      showProviderMsg(serverStatusMsg, address.error, "error");
+      return;
+    }
+    // Ask Chrome for this one server only, directly from the click
     try {
-      const res = await chrome.runtime.sendMessage({ type: "VALIDATE_OPENAI_KEY", apiKey: key, baseUrl });
-      if (!res?.ok) {
-        showProviderMsg(openaiStatusMsg, res?.error || "OpenAI key validation failed.", "error");
+      if (!(await chrome.permissions.request({ origins: [address.origin] }))) {
+        showProviderMsg(serverStatusMsg, "You did not allow this address, so nothing was sent or saved.", "error");
         return;
       }
-      await chrome.storage.local.set({
+    } catch (err) {
+      showProviderMsg(serverStatusMsg, `Chrome did not accept this address: ${err.message}`, "error");
+      return;
+    }
+
+    let saved = false;
+    saveServerBtn.disabled = true;
+    showProviderMsg(serverStatusMsg, "Checking your server…", "info");
+    try {
+      const key = serverKeyInput.value.trim();
+      const res = await chrome.runtime.sendMessage({ type: "CHECK_SERVER", apiKey: key, address: address.base });
+      if (!res?.ok) {
+        showProviderMsg(serverStatusMsg, res?.error || "Your server could not be checked.", "error");
+        return;
+      }
+      fillSuggestions("serverVoiceOptions", res.voices);
+      fillSuggestions("serverModelOptions", res.models);
+      const voice = serverVoiceInput.value.trim();
+      if (!voice) {
+        const hint = res.voices.length > 0 ? `It lists ${res.voices.length} voices: pick one` : "It does not list its voices: type one";
+        showProviderMsg(serverStatusMsg, `Your server answered. ${hint}, then press Connect & Save again. Nothing is saved yet.`, "info");
+        serverVoiceInput.focus();
+        return;
+      }
+      const before = savedServer.origin;
+      const values = {
         ttsProvider: "openai-compat",
+        customApiBaseUrl: address.base,
         customApiKey: key,
-        customApiBaseUrl: baseUrl,
-        customModel: model,
-        customVoice: selectedOpenaiVoice,
-        openaiSpendCapUsd: spendCap
-      });
-      if (testOpenaiVoiceBtn) testOpenaiVoiceBtn.disabled = false;
-      if (clearOpenaiKeyBtn) clearOpenaiKeyBtn.classList.remove("hidden");
-      showProviderMsg(openaiStatusMsg, `Connected! OpenAI Voices is now active (Spend Guard: $${spendCap.toFixed(2)}/mo). Click "Test OpenAI Voice" to hear it!`, "success");
+        customModel: serverModelInput.value.trim(),
+        customVoice: voice,
+        serverMonthlyLimit: Math.max(0, Math.floor(Number(serverLimitInput.value) || 0)),
+        cachedServerVoices: res.voices,
+        cachedServerModels: res.models
+      };
+      await storeSet(values);
+      saved = true;
+      showSavedServer(values);
+      if (before !== address.origin) await dropServerAccess(before);
+      showProviderMsg(serverStatusMsg, "Connected and saved. Your own server is now active. Press Test Voice to hear it.", "success");
+      await showMoveNotice(moveNoticeBox);
       await refreshProviderStatusBadges();
+    } catch (err) {
+      showProviderMsg(serverStatusMsg, err.message, "error");
     } finally {
-      saveOpenaiKeyBtn.disabled = false;
+      if (!saved && address.origin !== savedServer.origin) await dropServerAccess(address.origin);
+      saveServerBtn.disabled = false;
     }
   });
 
-  testOpenaiVoiceBtn?.addEventListener("click", async () => {
+  testServerBtn.addEventListener("click", async () => {
     const phrase = pickRandomPhrase();
-    showProviderMsg(openaiStatusMsg, `Speaking test sample with OpenAI ${selectedOpenaiVoice}…`, "info");
+    const { customVoice } = await chrome.storage.local.get("customVoice");
+    showProviderMsg(serverStatusMsg, "Asking your server to read a sample…", "info");
     const res = await chrome.runtime.sendMessage({
       type: "SPEAK_TEXT",
       text: phrase.text,
       isSample: true,
-      voiceOverride: { provider: "openai-compat", languageCode: "en-US", voiceName: selectedOpenaiVoice }
+      voiceOverride: { provider: "openai-compat", voiceName: customVoice }
     });
-    if (res?.ok) {
-      showProviderMsg(openaiStatusMsg, `Playing OpenAI ${selectedOpenaiVoice}: “${phrase.text}”`, "success");
-    } else {
-      showProviderMsg(openaiStatusMsg, res?.error || "Test playback failed.", "error");
+    showProviderMsg(serverStatusMsg, res?.ok ? `Sent to your server (voice ${customVoice}): “${phrase.text}”` : (res?.error || "Test failed."), res?.ok ? "success" : "error");
+  });
+
+  // Reading starts after the answer above, so a server error arrives here
+  chrome.runtime.onMessage.addListener((msg) => {
+    if (msg?.type === "PLAYBACK_STATE" && msg.state?.status === "error" && !serverProviderPane.classList.contains("hidden")) {
+      showProviderMsg(serverStatusMsg, msg.state.error, "error");
     }
   });
 
-  clearOpenaiKeyBtn?.addEventListener("click", async () => {
-    await chrome.storage.local.set({ customApiKey: "" });
-    if (openaiKeyInput) openaiKeyInput.value = "";
-    if (testOpenaiVoiceBtn) testOpenaiVoiceBtn.disabled = true;
-    clearOpenaiKeyBtn.classList.add("hidden");
-    showProviderMsg(openaiStatusMsg, "OpenAI API key removed from local storage.", "info");
+  removeServerBtn.addEventListener("click", async () => {
+    const origin = savedServer.origin;
+    const { ttsProvider } = await chrome.storage.local.get("ttsProvider");
+    await storeSet({ customApiKey: "" });
+    await chrome.storage.local.remove(["customApiBaseUrl", "customModel", "customVoice", "serverMonthlyLimit", "serverUsage", "cachedServerVoices", "cachedServerModels"]);
+    if (ttsProvider === "openai-compat") await chrome.storage.local.set({ ttsProvider: "google" });
+    await dropServerAccess(origin);
+    showSavedServer({});
+    showProviderMsg(serverStatusMsg, "Server, key and Chrome's permission for it were removed.", "info");
     await refreshProviderStatusBadges();
   });
 
-  copyOpenaiPromptBtn?.addEventListener("click", async () => {
-    const prompt = [
-      "Help me set up an OpenAI API key for the Audibly Chrome extension:",
-      "1. Open https://platform.openai.com/settings/organization/billing/overview and check if I have prepaid credits (pause so I can add $5 myself if needed; never enter payment details for me and leave Auto-recharge OFF).",
-      "2. Open https://platform.openai.com/api-keys, guide me to click '+ Create new secret key', name it 'Audibly', and copy the sk-... key.",
-      "3. Remind me to paste the key into Audibly Setup Step 3 and click 'Validate & Save OpenAI Key'."
-    ].join("\n");
-    try {
-      await navigator.clipboard.writeText(prompt);
-      copyOpenaiPromptBtn.textContent = "Copied Gemini Prompt!";
-      setTimeout(() => { copyOpenaiPromptBtn.textContent = "Copy Prompt for Gemini in Chrome"; }, 1800);
-    } catch {
-      // ignore
-    }
+  document.getElementById("showOldKeyBtn").addEventListener("click", async () => {
+    const { oldOpenaiKey } = await storeGet(["oldOpenaiKey"]);
+    showProviderMsg(oldKeyMsg, oldOpenaiKey || "This key can no longer be decrypted on this computer.", oldOpenaiKey ? "info" : "error");
+  });
+
+  document.getElementById("removeOldKeyBtn").addEventListener("click", async () => {
+    await storeSet({ oldOpenaiKey: "" });
+    oldKeyMsg.classList.add("hidden");
+    oldKeyMsg.textContent = "";
+    await showOldKeyCard();
+    await showMoveNotice(moveNoticeBox, showOldKeyCard);
+    showProviderMsg(serverStatusMsg, "Your saved OpenAI key was removed from this computer.", "info");
   });
 
   // Amazon Polly filters & controls
@@ -1466,13 +1266,14 @@ async function initMultiProviderSetup() {
         showProviderMsg(awsStatusMsg, res?.error || "AWS Polly validation failed.", "error");
         return;
       }
-      await chrome.storage.local.set({
+      await storeSet({
         ttsProvider: "amazon",
         awsAccessKeyId: accessKeyId,
         awsSecretAccessKey: secretAccessKey,
         awsRegion: region,
         awsVoiceName: selectedAmazonVoice
       });
+      await showMoveNotice(moveNoticeBox);
       const { cachedAmazonVoices } = await chrome.storage.local.get("cachedAmazonVoices");
       if (Array.isArray(cachedAmazonVoices) && cachedAmazonVoices.length > 0) {
         cachedAmazonSetupVoices = cachedAmazonVoices;
@@ -1482,6 +1283,8 @@ async function initMultiProviderSetup() {
       if (clearAwsKeysBtn) clearAwsKeysBtn.classList.remove("hidden");
       showProviderMsg(awsStatusMsg, `Connected! Amazon Polly (${res.voiceCount || 40}+ voices in ${region}) is now active. Click "Test Polly Voice" to hear it!`, "success");
       await refreshProviderStatusBadges();
+    } catch (err) {
+      showProviderMsg(awsStatusMsg, err.message, "error");
     } finally {
       saveAwsKeysBtn.disabled = false;
     }
@@ -1504,7 +1307,7 @@ async function initMultiProviderSetup() {
   });
 
   clearAwsKeysBtn?.addEventListener("click", async () => {
-    await chrome.storage.local.set({ awsAccessKeyId: "", awsSecretAccessKey: "" });
+    await storeSet({ awsAccessKeyId: "", awsSecretAccessKey: "" });
     if (awsAccessKeyInput) awsAccessKeyInput.value = "";
     if (awsSecretKeyInput) awsSecretKeyInput.value = "";
     if (testAwsVoiceBtn) testAwsVoiceBtn.disabled = true;
@@ -1530,30 +1333,22 @@ async function initMultiProviderSetup() {
     }
   });
 
-  // Load saved OpenAI & Amazon settings
-  const saved = await chrome.storage.local.get([
+  // Load saved Amazon and own-server settings
+  const saved = await storeGet([
     "ttsProvider",
     "customApiKey",
     "customApiBaseUrl",
     "customModel",
     "customVoice",
-    "openaiSpendCapUsd",
+    "serverMonthlyLimit",
+    "cachedServerVoices",
+    "cachedServerModels",
     "awsAccessKeyId",
     "awsSecretAccessKey",
     "awsRegion",
     "awsVoiceName",
     "cachedAmazonVoices"
   ]);
-
-  if (openaiKeyInput && saved.customApiKey) openaiKeyInput.value = saved.customApiKey;
-  if (openaiBaseUrlInput && saved.customApiBaseUrl) openaiBaseUrlInput.value = saved.customApiBaseUrl;
-  if (openaiModelSelect && saved.customModel) openaiModelSelect.value = saved.customModel;
-  if (openaiSpendCapInput && saved.openaiSpendCapUsd) openaiSpendCapInput.value = String(saved.openaiSpendCapUsd);
-  if (saved.customVoice) selectedOpenaiVoice = saved.customVoice;
-  if (saved.customApiKey && testOpenaiVoiceBtn) {
-    testOpenaiVoiceBtn.disabled = false;
-    clearOpenaiKeyBtn?.classList.remove("hidden");
-  }
 
   if (awsAccessKeyInput && saved.awsAccessKeyId) awsAccessKeyInput.value = saved.awsAccessKeyId;
   if (awsSecretKeyInput && saved.awsSecretAccessKey) awsSecretKeyInput.value = saved.awsSecretAccessKey;
@@ -1567,7 +1362,11 @@ async function initMultiProviderSetup() {
     clearAwsKeysBtn?.classList.remove("hidden");
   }
 
-  renderOpenaiVoiceList();
+  showSavedServer(saved);
+  await showOldKeyCard();
+  if (saved.secretErrors.includes("customApiKey")) showProviderMsg(serverStatusMsg, UNREADABLE_KEY_MESSAGE, "error");
+  if (saved.secretErrors.some((field) => field.startsWith("aws"))) showProviderMsg(awsStatusMsg, UNREADABLE_KEY_MESSAGE, "error");
+
   renderAmazonVoiceList();
   await refreshProviderStatusBadges();
 
@@ -1575,8 +1374,13 @@ async function initMultiProviderSetup() {
   setProviderTab(urlProvider || saved.ttsProvider || "google");
 }
 
-init();
-initAssistedSetup();
-initSetupSettings();
-initMultiProviderSetup();
+async function startSetupPage() {
+  await leaveOpenAI().catch(() => {});
+  await showMoveNotice(moveNoticeBox, showOldKeyCard);
+  init();
+  initSetupSettings();
+  initMultiProviderSetup();
+}
+
 checkStartupApiTermsNotice();
+startSetupPage();

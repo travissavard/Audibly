@@ -1,4 +1,4 @@
-// Spotify-style floating mini-player overlay injected on demand into the active tab.
+// Floating mini-player overlay injected on demand into the active tab.
 // Uses Shadow DOM so webpage CSS never breaks its styling.
 
 (() => {
@@ -494,11 +494,13 @@
         ? `${(c.remainingAfter / 1_000_000).toFixed(2)}M`
         : `${(c.remainingAfter / 1_000).toFixed(1)}K`;
       const isPaid = c.estimatedUsd > 0;
-      const priceLabel = isPaid ? `~$${c.estimatedUsd.toFixed(4)} overage` : "$0.00 Free Tier";
+      const priceLabel = !c.limit
+        ? "No price estimate"
+        : isPaid ? `~$${c.estimatedUsd.toFixed(4)} overage` : "Within free-tier estimate";
       costStrip.innerHTML =
         `<span class="cost-pill${isPaid ? " paid" : ""}">${priceLabel}</span>` +
         `${c.chars.toLocaleString()} chars · ${c.tokens.toLocaleString()} tok (${abbrevK}K) · ` +
-        `<strong>${pctText}</strong> of ${c.tierLabel} (${remText} left)`;
+        (c.limit ? `<strong>${pctText}</strong> of ${c.tierLabel} (${remText} left)` : c.tierLabel);
       costStrip.classList.add("visible");
     } else if (costStrip && currentStatus !== "staged") {
       costStrip.classList.remove("visible");
@@ -515,7 +517,7 @@
       playWrap?.classList.remove("is-playing");
       playBtn.classList.remove("is-loading", "is-completing", "is-glow", "is-playing");
       playIcon.textContent = "▶";
-      titleEl.textContent = "Send to Audibly · Click ▶ to play";
+      titleEl.textContent = "Audibly · Click ▶ to send and play";
       snippetEl.textContent = state.preview || "Ready to send";
     } else if (currentStatus === "loading") {
       cardEl.classList.remove("is-browsing");

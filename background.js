@@ -1,13 +1,21 @@
-importScripts("assisted-setup.js", "aws-polly.js");
+importScripts("settings-store.js", "aws-polly.js");
+
+// API keys live in storage.local: keep it readable by Audibly's own pages only, never by scripts running in webpages.
+chrome.storage.local.setAccessLevel?.({ accessLevel: "TRUSTED_CONTEXTS" });
+// Settings are read only after this has finished (see getSettings)
+const settingsUpgraded = leaveOpenAI()
+  .then(migratePlainSecrets)
+  .then(repairStoredVoices)
+  .catch((err) => console.warn("Audibly: updating the settings will be tried again.", err?.message));
 
 const DEFAULT_SETTINGS = {
   apiKey: "",
-  ttsProvider: "google", // "google" | "openai-compat" | "amazon"
-  customApiBaseUrl: "https://api.openai.com/v1",
+  ttsProvider: "google", // "google" | "amazon" | "openai-compat" (the user's own server)
+  customApiBaseUrl: "", // the user's own server: no default address, model or voice
   customApiKey: "",
-  customModel: "tts-1",
-  customVoice: "nova",
-  openaiSpendCapUsd: 5.0,
+  customModel: "",
+  customVoice: "",
+  serverMonthlyLimit: 0, // characters, 0 = no limit
   awsAccessKeyId: "",
   awsSecretAccessKey: "",
   awsRegion: "us-east-1",
@@ -55,10 +63,12 @@ async function getEffectiveFreeTierConfig() {
 
 async function syncFreeTierLimits(force = false) {
   try {
-    const { freeTierLimitsSyncedAt } = await chrome.storage.local.get("freeTierLimitsSyncedAt");
-    if (!force && freeTierLimitsSyncedAt && (Date.now() - freeTierLimitsSyncedAt) < SYNC_TTL_MS) {
+    // Every attempt counts, so a failed download is not repeated before the next day
+    const { freeTierLimitsTriedAt } = await chrome.storage.local.get("freeTierLimitsTriedAt");
+    if (!force && freeTierLimitsTriedAt && (Date.now() - freeTierLimitsTriedAt) < SYNC_TTL_MS) {
       return await getEffectiveFreeTierConfig();
     }
+    await chrome.storage.local.set({ freeTierLimitsTriedAt: Date.now() });
     const res = await fetch(FREE_TIER_LIMITS_URL, { cache: "no-store" });
     if (!res.ok) return await getEffectiveFreeTierConfig();
     const json = await res.json();
@@ -72,10 +82,7 @@ async function syncFreeTierLimits(force = false) {
         neuralRatePerMillion: Number(g.neuralRatePerMillion) || 16.0,
         updated: json.updated || DEFAULT_FREE_TIER_CONFIG.updated
       };
-      await chrome.storage.local.set({
-        freeTierLimits: normalized,
-        freeTierLimitsSyncedAt: Date.now()
-      });
+      await chrome.storage.local.set({ freeTierLimits: normalized });
       return normalized;
     }
   } catch {
@@ -93,11 +100,9 @@ function formatShortCap(num) {
 async function computeSelectionCost(charCount, settings) {
   const provider = settings.ttsProvider || "google";
   if (provider === "openai-compat") {
-    const model = (settings.customModel || "tts-1").toLowerCase();
-    const ratePerMillion = model.includes("hd") ? 30.0 : 15.0;
-    const estimatedUsd = (charCount / 1_000_000) * ratePerMillion;
+    // Audibly does not know what an own server costs, so it shows the size only
     return {
-      tierLabel: `OpenAI (${settings.customModel || "tts-1"})`,
+      tierLabel: "Own server",
       chars: charCount,
       tokens: Math.max(1, Math.round(charCount / 4)),
       pctOfMonthly: 0,
@@ -105,7 +110,7 @@ async function computeSelectionCost(charCount, settings) {
       remainingAfter: 0,
       limit: 0,
       used: 0,
-      estimatedUsd
+      estimatedUsd: 0
     };
   }
 
@@ -115,7 +120,7 @@ async function computeSelectionCost(charCount, settings) {
     const current = awsUsage && awsUsage.month === month
       ? awsUsage
       : { month, standardChars: 0, neuralChars: 0, generativeChars: 0 };
-    const { engine } = parsePollyVoiceSpec(settings.voiceName || settings.awsVoiceName);
+    const { engine } = parsePollyVoiceSpec(settings.voiceName);
     const limit = engine === "standard" ? 5_000_000 : (engine === "generative" ? 100_000 : 1_000_000);
     const rate = engine === "standard" ? 4.0 : (engine === "generative" ? 30.0 : 16.0);
     const used = engine === "standard"
@@ -144,7 +149,10 @@ async function computeSelectionCost(charCount, settings) {
 
   const tier = getVoiceTier(settings.voiceName);
   const limit = tier === "standard" ? cfg.standardLimit : cfg.neuralLimit;
-  const rate = tier === "standard" ? cfg.standardRatePerMillion : cfg.neuralRatePerMillion;
+  // Published Google rates: Standard and WaveNet $4, Neural2 $16, Chirp 3: HD $30 per 1M characters
+  const rate = tier === "standard" || /wavenet/i.test(settings.voiceName)
+    ? cfg.standardRatePerMillion
+    : (/chirp/i.test(settings.voiceName) ? 30.0 : cfg.neuralRatePerMillion);
   const used = tier === "standard" ? current.standardChars : current.neuralChars;
   const remainingBefore = Math.max(0, limit - used);
   const remainingAfter = Math.max(0, limit - (used + charCount));
@@ -222,6 +230,10 @@ chrome.runtime.onInstalled.addListener((details) => {
   if (details.reason === "install") {
     chrome.tabs.create({ url: chrome.runtime.getURL("setup.html") });
   }
+  if (details.reason === "update") {
+    // Versions up to 1.1.2 could be allowed to use Google Cloud Console. Chrome does not take that back by itself.
+    chrome.permissions.remove({ origins: ["https://console.cloud.google.com/*"] }).catch(() => {});
+  }
 });
 
 chrome.runtime.onStartup.addListener(() => {
@@ -231,7 +243,8 @@ chrome.runtime.onStartup.addListener(() => {
 // --- Storage & Usage Tracking ---
 
 async function getSettings() {
-  const data = await chrome.storage.local.get(Object.keys(DEFAULT_SETTINGS));
+  await settingsUpgraded;
+  const data = await storeGet(Object.keys(DEFAULT_SETTINGS));
   return { ...DEFAULT_SETTINGS, ...data };
 }
 
@@ -338,7 +351,7 @@ async function ensureOffscreenDocument() {
   creatingOffscreen = chrome.offscreen.createDocument({
     url: "offscreen.html",
     reasons: ["AUDIO_PLAYBACK"],
-    justification: "Play synthesized Google Cloud Text-to-Speech audio."
+    justification: "Play the synthesized speech audio."
   });
 
   try {
@@ -357,10 +370,10 @@ async function sendOffscreen(payload) {
 
 async function syncPlayerOverlay(state) {
   const tabId = playback.activeTabId;
-  if (!tabId) return;
+  if (!tabId) return false;
   try {
     const settings = await getSettings();
-    if (settings.showOverlay === false && state.status !== "staged") return;
+    if (settings.showOverlay === false && state.status !== "staged") return false;
     await chrome.scripting.executeScript({
       target: { tabId },
       files: ["player-overlay.js"]
@@ -373,8 +386,10 @@ async function syncPlayerOverlay(state) {
         theme: settings.theme || "light"
       }
     });
+    return true;
   } catch {
     // Ignore protected pages (chrome://, Chrome Web Store, or closed tabs)
+    return false;
   }
 }
 
@@ -486,43 +501,44 @@ async function blobToBase64Audio(blob) {
   });
 }
 
-async function synthesizeOpenAICompatChunk(text, settings) {
-  const base = (settings.customApiBaseUrl || "https://api.openai.com/v1").trim().replace(/\/+$/, "");
-  const endpoint = base.endsWith("/audio/speech") ? base : `${base}/audio/speech`;
+async function synthesizeServerChunk(text, settings) {
+  const address = serverAddress(settings.customApiBaseUrl);
+  if (address.error) throw new Error(address.error);
   const headers = { "Content-Type": "application/json" };
   const key = (settings.customApiKey || "").trim();
-  if (key) {
-    headers.Authorization = `Bearer ${key}`;
-  }
+  if (key) headers.Authorization = `Bearer ${key}`;
+  const model = (settings.customModel || "").trim();
 
-  const speed = Math.min(4.0, Math.max(0.25, Number(settings.speakingRate) || 1.0));
-  const response = await fetch(endpoint, {
+  const response = await fetch(`${address.base}/audio/speech`, {
     method: "POST",
     headers,
+    redirect: "error", // only the server the user allowed may receive the text
     body: JSON.stringify({
-      model: (settings.customModel || "tts-1").trim(),
+      ...(model ? { model } : {}),
       input: text,
-      voice: (settings.voiceName || settings.customVoice || "nova").trim(),
+      voice: (settings.voiceName || "").trim(),
       response_format: "mp3",
-      speed
+      speed: Math.min(4.0, Math.max(0.25, Number(settings.speakingRate) || 1.0))
     })
+  }).catch(() => {
+    throw new Error("Your server could not be reached, or it tried to redirect to another address.");
   });
 
   if (!response.ok) {
-    let errDetail = `HTTP ${response.status}`;
+    const answer = await response.text().catch(() => "");
+    let detail = answer.slice(0, 160);
     try {
-      const errJson = await response.json();
-      errDetail = errJson?.error?.message || errJson?.detail || errDetail;
+      const json = JSON.parse(answer);
+      detail = json?.error?.message || json?.detail || detail;
     } catch {
-      const errText = await response.text().catch(() => "");
-      if (errText) errDetail = errText.slice(0, 160);
+      // Not JSON: use the text itself
     }
-    throw new Error(`OpenAI-compatible TTS error: ${errDetail}`);
+    throw new Error(`Your server answered with an error (HTTP ${response.status})${detail ? `: ${typeof detail === "string" ? detail : JSON.stringify(detail).slice(0, 160)}` : "."}`);
   }
 
   const blob = await response.blob();
   if (!blob || blob.size === 0) {
-    throw new Error("TTS endpoint returned empty audio.");
+    throw new Error("Your server returned empty audio.");
   }
   return await blobToBase64Audio(blob);
 }
@@ -540,16 +556,15 @@ async function recordAmazonUsage(charCount, voiceSpec) {
   await chrome.storage.local.set({ awsUsage: current });
 }
 
-async function recordOpenAIUsage(charCount, model) {
+async function getServerUsage() {
   const month = getCurrentMonthKey();
-  const { openaiUsage } = await chrome.storage.local.get("openaiUsage");
-  const current = openaiUsage && openaiUsage.month === month
-    ? openaiUsage
-    : { month, chars: 0, estimatedUsd: 0 };
-  const rate = String(model || "tts-1").toLowerCase().includes("hd") ? 30.0 : 15.0;
-  current.chars += charCount;
-  current.estimatedUsd = Number((current.estimatedUsd + (charCount / 1_000_000) * rate).toFixed(4));
-  await chrome.storage.local.set({ openaiUsage: current });
+  const { serverUsage } = await chrome.storage.local.get("serverUsage");
+  return serverUsage?.month === month ? serverUsage : { month, chars: 0 };
+}
+
+async function recordServerUsage(charCount) {
+  const current = await getServerUsage();
+  await chrome.storage.local.set({ serverUsage: { ...current, chars: current.chars + charCount } });
 }
 
 async function checkProviderGuard(charCount, settings) {
@@ -576,16 +591,9 @@ async function checkProviderGuard(charCount, settings) {
   }
 
   if (provider === "openai-compat") {
-    const capUsd = Number(settings.openaiSpendCapUsd) || 5.0;
-    const month = getCurrentMonthKey();
-    const { openaiUsage } = await chrome.storage.local.get("openaiUsage");
-    const current = openaiUsage && openaiUsage.month === month ? openaiUsage : { month, chars: 0, estimatedUsd: 0 };
-    const rate = String(settings.customModel || "tts-1").toLowerCase().includes("hd") ? 30.0 : 15.0;
-    const nextUsd = current.estimatedUsd + (charCount / 1_000_000) * rate;
-    if (nextUsd > capUsd) {
-      throw new Error(
-        `Spend Guard stopped this request: estimated OpenAI spend this month ($${nextUsd.toFixed(2)}) would exceed your $${capUsd.toFixed(2)} monthly cap.`
-      );
+    const limit = Number(settings.serverMonthlyLimit) || 0;
+    if (limit > 0 && (await getServerUsage()).chars + charCount > limit) {
+      throw new Error(`Usage guard stopped this request: it would pass your limit of ${limit.toLocaleString("en-US")} characters a month for your own server. You can change the limit in Setup.`);
     }
     return;
   }
@@ -598,8 +606,8 @@ async function synthesizeChunk(text, settings) {
   await checkProviderGuard(text.length, settings);
 
   if (provider === "openai-compat") {
-    const audio = await synthesizeOpenAICompatChunk(text, settings);
-    await recordOpenAIUsage(text.length, settings.customModel);
+    const audio = await synthesizeServerChunk(text, settings);
+    await recordServerUsage(text.length);
     return audio;
   }
 
@@ -622,7 +630,7 @@ async function synthesizeChunk(text, settings) {
       audioConfig: {
         audioEncoding: "MP3",
         speakingRate: Number(settings.speakingRate) || 1.0,
-        pitch: Number(settings.pitch) || 0.0
+        ...(voiceControls("google", settings.voiceName).pitch ? { pitch: Number(settings.pitch) || 0.0 } : {})
       }
     })
   });
@@ -694,7 +702,7 @@ async function syncLiveGoogleVoices(force = false) {
   };
 
   // If the user's saved voice was retired/removed by Google, gracefully migrate to a valid live voice
-  if (settings.ttsProvider !== "openai-compat" && !liveMap.has(settings.voiceName)) {
+  if (!liveMap.has(settings.voiceName)) {
     const replacement =
       liveVoices.find((v) => v.languageCode === settings.languageCode && v.tier === getVoiceTier(settings.voiceName)) ||
       liveVoices.find((v) => v.languageCode === settings.languageCode) ||
@@ -716,7 +724,7 @@ async function validateApiKey(apiKey) {
   }
   try {
     const url = `${TTS_BASE_URL}/voices?key=${encodeURIComponent(trimmed)}`;
-    const response = await fetch(url);
+    const response = await fetch(url, { cache: "no-store" }); // the address contains the key: keep it out of the disk cache
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
       return { ok: false, error: formatGoogleApiError(response.status, data) };
@@ -746,33 +754,38 @@ async function stopPlayback() {
   updateUIState();
 }
 
-async function validateOpenAIKey(apiKey, baseUrl = "https://api.openai.com/v1") {
-  const base = (baseUrl || "https://api.openai.com/v1").trim().replace(/\/+$/, "");
+// Asks the user's server for its models and voices. Many servers offer only one of the two lists, or none.
+async function checkServer(apiKey, addressText) {
+  const address = serverAddress(addressText);
+  if (address.error) return { ok: false, error: address.error };
+  if (!(await chrome.permissions.contains({ origins: [address.origin] }))) return { ok: false, error: SERVER_ACCESS_MESSAGE };
   const key = (apiKey || "").trim();
-  const isLocal = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?/i.test(base);
-  if (!key && !isLocal) {
-    return { ok: false, error: "Please paste your OpenAI API key (starts with sk-)." };
-  }
+  const get = (path) => fetch(`${address.base}${path}`, {
+    headers: key ? { Authorization: `Bearer ${key}` } : {},
+    redirect: "error",
+    cache: "no-store"
+  });
+  const names = (list) => [...new Set((Array.isArray(list) ? list : [])
+    .map((item) => (typeof item === "string" ? item : item?.id || item?.voice_id || item?.name))
+    .filter((name) => typeof name === "string" && name && name.length <= 100))].slice(0, 500);
   try {
-    const headers = {};
-    if (key) headers.Authorization = `Bearer ${key}`;
-    const res = await fetch(`${base}/models`, { method: "GET", headers });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      const msg = data?.error?.message || `HTTP ${res.status}`;
-      if (res.status === 401) {
-        return { ok: false, error: "Invalid OpenAI API key. Double-check that you copied the full key from platform.openai.com/api-keys." };
-      }
-      if (res.status === 429) {
-        return { ok: false, error: "OpenAI reports no remaining credit or rate limit reached. Add prepaid credits ($5+) in OpenAI Billing." };
-      }
-      return { ok: false, error: `OpenAI API error: ${msg}` };
-    }
-    const modelCount = Array.isArray(data.data) ? data.data.length : 0;
-    return { ok: true, modelCount };
-  } catch (err) {
-    return { ok: false, error: `Could not reach ${base}: ${err.message}` };
+    const res = await get("/models");
+    if (res.status === 401 || res.status === 403) return { ok: false, error: key ? "Your server refused this key." : "Your server asks for a key." };
+    if (!res.ok && ![404, 405, 501].includes(res.status)) return { ok: false, error: `Your server answered with HTTP ${res.status}.` };
+    const models = res.ok ? await res.json().catch(() => ({})) : {};
+    const listed = await get("/audio/voices").then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    return { ok: true, models: names(models?.data || models?.models), voices: names(listed?.voices || listed?.data || listed) };
+  } catch {
+    return { ok: false, error: `${address.base} could not be reached, or it tried to redirect to another address.` };
   }
+}
+
+async function syncServerVoices() {
+  const settings = await getSettings();
+  const check = await checkServer(settings.customApiKey, settings.customApiBaseUrl);
+  if (!check.ok) return check;
+  await chrome.storage.local.set({ cachedServerVoices: check.voices, cachedServerModels: check.models });
+  return { ok: true, voices: check.voices };
 }
 
 async function syncLiveAmazonVoices(force = false) {
@@ -838,22 +851,7 @@ async function playCurrentChunk(sessionId) {
       throw new Error("No Amazon Polly AWS keys configured.");
     }
 
-    const effectiveSettings = playback.voiceOverride
-      ? {
-          ...settings,
-          ttsProvider: playback.voiceOverride.provider || settings.ttsProvider,
-          languageCode: playback.voiceOverride.languageCode || settings.languageCode,
-          voiceName: playback.voiceOverride.voiceName || settings.voiceName
-        }
-      : {
-          ...settings,
-          voiceName: settings.ttsProvider === "amazon"
-            ? (settings.awsVoiceName || settings.voiceName)
-            : (settings.ttsProvider === "openai-compat" ? (settings.customVoice || settings.voiceName) : settings.voiceName),
-          languageCode: settings.ttsProvider === "amazon"
-            ? (settings.awsLanguageCode || settings.languageCode)
-            : settings.languageCode
-        };
+    const effectiveSettings = withProviderVoice(settings, playback.voiceOverride);
 
     const audioContent = await synthesizeChunk(chunk, effectiveSettings);
     if (sessionId !== playback.sessionId) return;
@@ -880,21 +878,50 @@ async function playCurrentChunk(sessionId) {
   }
 }
 
-async function startReading(text, voiceOverride = null, tabId = null, skipAutoPolish = false, isSample = false) {
-  const settings = await getSettings();
-  const provider = voiceOverride?.provider || settings.ttsProvider || "google";
-  if (provider === "google" && !settings.apiKey.trim()) {
-    chrome.tabs.create({ url: chrome.runtime.getURL("setup.html?notice=missing_key") });
-    return { ok: false, error: "Google Cloud API key not set. Opening setup guide." };
+const SERVER_ACCESS_MESSAGE = "Chrome does not allow Audibly to use this server yet. Open Setup and press Connect & Save.";
+
+// Opens Setup and returns an error object when text cannot be sent to the chosen provider yet; otherwise returns null.
+// mayOpenSetup is false when nobody clicked (hovering over a voice): then it only returns the error.
+async function requireReadyProvider(settings, provider, mayOpenSetup = true) {
+  const openSetup = (query) => {
+    if (mayOpenSetup) chrome.tabs.create({ url: chrome.runtime.getURL(`setup.html${query}`) });
+  };
+  const { apiTermsAcknowledged } = await chrome.storage.local.get("apiTermsAcknowledged");
+  if (!apiTermsAcknowledged) {
+    openSetup("");
+    return { ok: false, error: "Please read and accept the data notice on the Setup page first." };
   }
-  if (provider === "openai-compat" && !(settings.customApiBaseUrl || "").trim()) {
-    chrome.tabs.create({ url: chrome.runtime.getURL("setup.html?provider=openai") });
-    return { ok: false, error: "OpenAI API settings not configured yet. Opening setup guide." };
+  const setupTab = provider === "openai-compat" ? "server" : provider;
+  const sendToSetup = (error) => {
+    openSetup(`?provider=${setupTab}`);
+    return { ok: false, error };
+  };
+  // After the move away from OpenAI, the user agrees once before text goes to another company
+  const { moveNotice } = await chrome.storage.local.get("moveNotice");
+  if (moveNotice?.to === provider) return sendToSetup(`${moveMessage(moveNotice.to)} Press OK in Setup first.`);
+  if (settings.secretErrors?.some((field) => PROVIDER_SECRETS[provider]?.includes(field))) return sendToSetup(UNREADABLE_KEY_MESSAGE);
+  if (provider === "google" && !settings.apiKey.trim()) {
+    openSetup("?notice=missing_key");
+    return { ok: false, error: "Google Cloud API key not set. Add it in Setup." };
+  }
+  if (provider === "openai-compat") {
+    const address = serverAddress(settings.customApiBaseUrl);
+    if (address.error) return sendToSetup(address.error);
+    if (!settings.customVoice) return sendToSetup("Choose a voice for your own server in Setup first.");
+    if (!(await chrome.permissions.contains({ origins: [address.origin] }))) return sendToSetup(SERVER_ACCESS_MESSAGE);
   }
   if (provider === "amazon" && (!(settings.awsAccessKeyId || "").trim() || !(settings.awsSecretAccessKey || "").trim())) {
-    chrome.tabs.create({ url: chrome.runtime.getURL("setup.html?provider=amazon") });
-    return { ok: false, error: "Amazon Polly keys not set yet. Opening setup guide." };
+    openSetup("?provider=amazon");
+    return { ok: false, error: "Amazon Polly keys not set yet. Add them in Setup." };
   }
+  return null;
+}
+
+async function startReading(text, voiceOverride = null, tabId = null, skipAutoPolish = false, isSample = false, mayOpenSetup = true) {
+  const settings = await getSettings();
+  const provider = voiceOverride?.provider || settings.ttsProvider || "google";
+  const notReady = await requireReadyProvider(settings, provider, mayOpenSetup);
+  if (notReady) return notReady;
 
   let effectiveText = text || "";
   if (settings.autoPolishBeforeRead && !skipAutoPolish && !voiceOverride && !isSample) {
@@ -921,7 +948,7 @@ async function startReading(text, voiceOverride = null, tabId = null, skipAutoPo
   playback.isSample = Boolean(isSample);
   const totalChars = chunks.reduce((sum, c) => sum + c.length, 0);
   playback.totalTokens = Math.max(1, Math.round(totalChars / 4));
-  playback.costEstimate = await computeSelectionCost(totalChars, settings);
+  playback.costEstimate = await computeSelectionCost(totalChars, withProviderVoice(settings, voiceOverride));
 
   playCurrentChunk(sessionId);
   return { ok: true };
@@ -1037,26 +1064,40 @@ async function polishTextForSpeech(rawText) {
 
 // --- Event Listeners ---
 
-async function stageTextInOverlay(text, tabId) {
-  const cleaned = (text || "").replace(/\s+/g, " ").trim();
-  if (!cleaned) {
-    playback.status = "error";
-    playback.error = "No readable text found.";
-    updateUIState();
-    return;
-  }
+// Reads at once, or shows the text on the page first when "Auto-send" is off.
+async function readOrReview(text, tabId, alreadyPolished = false) {
   const settings = await getSettings();
-  if (!settings.apiKey.trim()) {
-    chrome.tabs.create({ url: chrome.runtime.getURL("setup.html?notice=missing_key") });
-    return;
+  return settings.autoSendContextMenu === false
+    ? stageTextInOverlay(text, tabId, alreadyPolished)
+    : startReading(text, null, tabId, alreadyPolished);
+}
+
+function reviewFailed(message) {
+  playback.status = "error";
+  playback.error = message;
+  updateUIState();
+  return { ok: false, error: message };
+}
+
+// Shows the exact text that will be sent, with its size and, for Google and Amazon, the estimated cost. Nothing is sent until ▶ is pressed.
+async function stageTextInOverlay(text, tabId, alreadyPolished = false) {
+  let cleaned = (text || "").replace(/\s+/g, " ").trim();
+  if (!cleaned) return reviewFailed("No readable text found.");
+  const settings = await getSettings();
+  const notReady = await requireReadyProvider(settings, settings.ttsProvider || "google");
+  if (notReady) return reviewFailed(notReady.error);
+
+  if (settings.autoPolishBeforeRead && !alreadyPolished) {
+    const polished = await polishTextForSpeech(cleaned);
+    if (polished?.ok && polished.text) cleaned = polished.text;
   }
-  if (!tabId) {
-    await startReading(cleaned, null, null);
-    return;
-  }
-  playback.activeTabId = tabId;
-  const cost = await computeSelectionCost(cleaned.length, settings);
-  await syncPlayerOverlay({
+
+  // Stop anything still playing, so its progress messages cannot replace the text under review
+  if (playback.activeTabId === tabId) playback.activeTabId = null;
+  await stopPlayback();
+  playback.activeTabId = tabId || null;
+  const cost = await computeSelectionCost(cleaned.length, withProviderVoice(settings));
+  const shown = await syncPlayerOverlay({
     status: "staged",
     stagedText: cleaned,
     preview: cleaned.slice(0, 110) + (cleaned.length > 110 ? "…" : ""),
@@ -1068,6 +1109,7 @@ async function stageTextInOverlay(text, tabId) {
     progress: 0,
     error: ""
   });
+  return shown ? { ok: true, staged: true } : reviewFailed("The review player cannot open on this page, so nothing was sent.");
 }
 
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
@@ -1075,8 +1117,6 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
     await stopPlayback();
     return;
   }
-
-  const settings = await getSettings();
 
   if (info.menuItemId === "audibly-revise-read-selection") {
     let text = (info.selectionText || "").trim();
@@ -1100,11 +1140,7 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
       updateUIState();
       return;
     }
-    if (settings.autoSendContextMenu === false && tab?.id) {
-      await stageTextInOverlay(polished.text, tab.id);
-    } else {
-      await startReading(polished.text, null, tab?.id || null, true);
-    }
+    await readOrReview(polished.text, tab?.id || null, true);
     return;
   }
 
@@ -1117,11 +1153,7 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
         // Ignore pages where scripting is disallowed (e.g. chrome://)
       }
     }
-    if (settings.autoSendContextMenu === false && tab?.id) {
-      await stageTextInOverlay(text, tab.id);
-    } else {
-      await startReading(text, null, tab?.id || null);
-    }
+    await readOrReview(text, tab?.id || null);
     return;
   }
 
@@ -1142,11 +1174,7 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
         updateUIState();
         return;
       }
-      if (settings.autoSendContextMenu === false) {
-        await stageTextInOverlay(polished.text, tab.id);
-      } else {
-        await startReading(polished.text, null, tab.id, true);
-      }
+      await readOrReview(polished.text, tab.id, true);
     } catch {
       playback.status = "error";
       playback.error = "Cannot read text from this protected browser page.";
@@ -1159,11 +1187,7 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
     if (!tab?.id) return;
     try {
       const text = await extractTextFromTab(tab.id, false);
-      if (settings.autoSendContextMenu === false) {
-        await stageTextInOverlay(text, tab.id);
-      } else {
-        await startReading(text, null, tab.id);
-      }
+      await readOrReview(text, tab.id);
     } catch {
       playback.status = "error";
       playback.error = "Cannot read text from this protected browser page.";
@@ -1244,7 +1268,8 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
 
   if (msg?.type === "SPEAK_TEXT") {
     const targetTabId = msg.fromOverlay ? (_sender?.tab?.id || playback.activeTabId) : null;
-    startReading(msg.text, msg.voiceOverride || null, targetTabId, false, Boolean(msg.isSample)).then((res) => sendResponse(res));
+    // Text from the page player was already polished and approved there: send it unchanged
+    startReading(msg.text, msg.voiceOverride || null, targetTabId, Boolean(msg.fromOverlay), Boolean(msg.isSample), !msg.fromHover).then((res) => sendResponse(res));
     return true;
   }
 
@@ -1255,7 +1280,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         return;
       }
       const settings = await getSettings();
-      const cost = await computeSelectionCost(res.text.length, settings);
+      const cost = await computeSelectionCost(res.text.length, withProviderVoice(settings));
       sendResponse({
         ok: true,
         text: res.text,
@@ -1285,7 +1310,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
           sendResponse(polished);
           return;
         }
-        const res = await startReading(polished.text, null, tab.id, true);
+        const res = await readOrReview(polished.text, tab.id, true);
         sendResponse({ ...res, engine: polished.engine });
       } catch {
         sendResponse({ ok: false, error: "Cannot access text on this page (e.g. chrome:// page)." });
@@ -1303,7 +1328,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       }
       try {
         const text = await extractTextFromTab(tab.id, Boolean(msg.selectionOnly));
-        const res = await startReading(text, null, tab.id);
+        const res = await readOrReview(text, tab.id);
         sendResponse(res);
       } catch {
         sendResponse({ ok: false, error: "Cannot access text on this page (e.g. chrome:// page)." });
@@ -1317,8 +1342,8 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     return true;
   }
 
-  if (msg?.type === "VALIDATE_OPENAI_KEY") {
-    validateOpenAIKey(msg.apiKey, msg.baseUrl).then((res) => sendResponse(res));
+  if (msg?.type === "CHECK_SERVER") {
+    checkServer(msg.apiKey, msg.address).then((res) => sendResponse(res));
     return true;
   }
 
@@ -1354,7 +1379,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
 
   if (msg?.type === "SYNC_VOICES") {
     const provider = msg.provider || "google";
-    const fn = provider === "amazon" ? syncLiveAmazonVoices : syncLiveGoogleVoices;
+    const fn = { amazon: syncLiveAmazonVoices, "openai-compat": syncServerVoices }[provider] || syncLiveGoogleVoices;
     fn(Boolean(msg.force)).then((res) => sendResponse(res));
     return true;
   }
@@ -1373,11 +1398,11 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       let voiceCount = 0;
 
       if (provider === "openai-compat") {
-        const check = await validateOpenAIKey(settings.customApiKey, settings.customApiBaseUrl);
+        const check = await checkServer(settings.customApiKey, settings.customApiBaseUrl);
         connected = Boolean(check?.ok);
         detail = check?.ok
-          ? `Connected to OpenAI-compatible endpoint (${settings.customApiBaseUrl}, model ${settings.customModel || "tts-1"}).`
-          : (check?.error || "OpenAI-compatible endpoint rejected the key or could not be reached.");
+          ? `Connected to your own server (${settings.customApiBaseUrl}).`
+          : (check?.error || "Your own server could not be reached.");
       } else if (provider === "amazon") {
         const check = await validateAmazonPollyKeys(settings.awsAccessKeyId, settings.awsSecretAccessKey, settings.awsRegion);
         connected = Boolean(check?.ok);
@@ -1406,7 +1431,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       const lastErr = playback.error || "";
       let deterministic = connected
         ? `Everything looks healthy! ${detail}${lastErr ? ` (Note: last playback reported: ${lastErr})` : ""}`
-        : `Disconnected: ${detail} Open Setup to double-check your ${provider === "amazon" ? "Amazon Polly" : provider === "openai-compat" ? "OpenAI" : "Google Cloud"} credentials.`;
+        : `Disconnected: ${detail} Open Setup to double-check your ${provider === "amazon" ? "Amazon Polly" : provider === "openai-compat" ? "own server" : "Google Cloud"} settings.`;
 
       let feedback = deterministic;
       let engine = "rules";
@@ -1443,30 +1468,5 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       sendResponse({ ok: true, connected, engine, feedback, detail });
     })();
     return true;
-  }
-
-  if (msg?.type === "CHECK_BUILTIN_AI") {
-    checkBuiltInAiStatus().then((res) => sendResponse(res));
-    return true;
-  }
-
-  if (msg?.type === "ASSISTED_SETUP_START") {
-    startAssistedSetup({
-      closeTabWhenDone: msg.closeTabWhenDone !== false,
-      setupTabId: _sender?.tab?.id || null,
-      startStep: Number(msg.startStep) || 1,
-      mode: msg.mode === "single" ? "single" : "from_here"
-    }).then((res) => sendResponse(res));
-    return true;
-  }
-
-  if (msg?.type === "ASSISTED_SETUP_STOP") {
-    stopAssistedSetup().then(() => sendResponse({ ok: true }));
-    return true;
-  }
-
-  if (msg?.type === "ASSISTED_SETUP_GET_STATE") {
-    sendResponse({ state: { ...assistedState } });
-    return false;
   }
 });
